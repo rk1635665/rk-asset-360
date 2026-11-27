@@ -25,4 +25,8 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  // Pre-bundling pdfjs-dist breaks its worker (used by react-pdf in src/components/preview/PdfDocument.tsx).
+  optimizeDeps: {
+    exclude: ['pdfjs-dist'],
+  },
 });

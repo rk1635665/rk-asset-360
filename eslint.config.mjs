@@ -14,6 +14,8 @@ const sharedRules = {
     'error',
     {
       groups: ['builtin', 'external', 'internal', 'parent', ['sibling', 'index']],
+      // `@/` is the src alias from tsconfig/vite; treat it as internal, not unknown.
+      pathGroups: [{ pattern: '@/**', group: 'internal' }],
       'newlines-between': 'always',
       alphabetize: {
         order: 'asc',
