@@ -1,24 +1,167 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostAppAPI, ConnectToHostAppResult } from '@cognite/app-sdk';
+import type { ConnectToHostAppResult, HostAppAPI } from '@cognite/app-sdk';
 import { CogniteClient } from '@cognite/sdk';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ref } from '@/__mocks__/instances';
+import { createTestQueryClient, makeHostApi, renderTestPdf } from '@/__mocks__/providers';
+import { listing, makeFakeServices } from '@/__mocks__/services';
+import type { FakeServices } from '@/__mocks__/services';
 
 import App from './App';
+import type { AppHostApi } from './App';
 
 type AppDeps = NonNullable<ComponentProps<typeof App>['deps']>;
 
-type AppApi = Pick<HostAppAPI, 'syncInternalState'>;
+describe('App', () => {
+  let services: FakeServices;
 
-function makeApi(): AppApi {
-  return {
-    syncInternalState: vi.fn<HostAppAPI['syncInternalState']>(() => Promise.resolve(true)),
-  };
+  beforeEach(() => {
+    services = makeFakeServices();
+  });
+
+  it('shows a loading state while connecting to Fusion', () => {
+    renderApp({ connect: () => new Promise<never>(() => undefined), deps: makeLoadingDeps() });
+
+    expect(screen.getByText('Connecting to CDF…')).toBeInTheDocument();
+  });
+
+  it('shows an error when the host connection fails', async () => {
+    renderApp({ connect: () => Promise.reject(new Error('no host')) });
+
+    expect(await screen.findByText(/Couldn't connect to Fusion/)).toBeInTheDocument();
+  });
+
+  it('prompts for an asset before one is selected', async () => {
+    renderApp({ services });
+
+    expect(await screen.findByText('Find an asset to start')).toBeInTheDocument();
+  });
+
+  it('finds an asset by search and shows every panel for it', async () => {
+    // Arrange
+    seedPump(services);
+    const api = makeHostApi();
+    renderApp({ services, api });
+
+    // Act
+    await userEvent.type(await screen.findByLabelText('Find an asset'), 'pump');
+    await userEvent.click(await screen.findByRole('button', { name: /Pump 101/ }));
+
+    // Assert
+    expect(await screen.findByText('Centrifugal feed pump')).toBeInTheDocument();
+    expect(await within(await screen.findByRole('list', { name: 'Time series' })).findByText('Discharge pressure')).toBeInTheDocument();
+    expect(await screen.findByText('Replace seal')).toBeInTheDocument();
+    expect(await screen.findByText('Motor')).toBeInTheDocument();
+    expect(await screen.findByText('Datasheet.pdf')).toBeInTheDocument();
+    expect(services.assets.search).toHaveBeenCalledWith('pump');
+    await waitFor(() =>
+      expect(vi.mocked(api.syncInternalState)).toHaveBeenLastCalledWith(expect.stringContaining('"externalId":"pump-101"'))
+    );
+  });
+
+  it('keeps other panels working when one data source fails', async () => {
+    seedPump(services);
+    services.files.listForAsset.mockRejectedValue(new Error('403 Forbidden'));
+
+    renderApp({ services, initialState: JSON.stringify({ asset: ref('pump-101') }) });
+
+    const documents = await screen.findByRole('heading', { name: 'Documents' });
+    expect(await within(panelOf(documents)).findByText(/Couldn't load documents/)).toBeInTheDocument();
+    expect(await screen.findByText('Replace seal')).toBeInTheDocument();
+    expect(await screen.findByText('Motor')).toBeInTheDocument();
+    expect(await within(await screen.findByRole('list', { name: 'Time series' })).findByText('Discharge pressure')).toBeInTheDocument();
+  });
+
+  it('restores the asset, time range and focused panel from the shared link', async () => {
+    seedPump(services);
+
+    renderApp({
+      services,
+      initialState: JSON.stringify({ asset: ref('pump-101'), range: '90d', panel: 'activities' }),
+    });
+
+    expect(await screen.findByText('Replace seal')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Equipment' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Activities' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('previews a PDF document with the injected renderer', async () => {
+    seedPump(services);
+    services.files.getContent.mockResolvedValue({ kind: 'pdf', data: new Uint8Array([1, 2, 3, 4]) });
+
+    renderApp({ services, initialState: JSON.stringify({ asset: ref('pump-101') }) });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview Datasheet.pdf' }));
+
+    expect(await screen.findByText('PDF Datasheet.pdf (4 bytes)')).toBeInTheDocument();
+  });
+
+  it('opens a document in a new tab through the host', async () => {
+    seedPump(services);
+    const api = makeHostApi();
+    renderApp({ services, api, initialState: JSON.stringify({ asset: ref('pump-101'), file: ref('datasheet') }) });
+
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Open in new tab' }))[0]);
+
+    await waitFor(() =>
+      expect(vi.mocked(api.navigateExternal)).toHaveBeenCalledWith({ url: 'https://files.cognite.test/doc', openInNewTab: true })
+    );
+  });
+});
+
+function seedPump(services: FakeServices) {
+  services.assets.search.mockResolvedValue([{ ref: ref('pump-101'), name: 'Pump 101', description: 'Feed pump' }]);
+  services.assets.retrieve.mockResolvedValue({
+    ref: ref('pump-101'),
+    name: 'Pump 101',
+    description: 'Centrifugal feed pump',
+    tags: [],
+    aliases: ['P-101'],
+    path: [ref('plant'), ref('pump-101')],
+  });
+  services.timeSeries.listForAsset.mockResolvedValue(
+    listing([{ ref: ref('ts-pressure'), name: 'Discharge pressure', type: 'numeric', isStep: false, sourceUnit: 'bar' }])
+  );
+  services.activities.listForAsset.mockResolvedValue({
+    items: [{ ref: ref('wo-1'), name: 'Replace seal', startTime: '2026-11-01T08:00:00Z' }],
+  });
+  services.equipment.listForAsset.mockResolvedValue(listing([{ ref: ref('motor'), name: 'Motor', manufacturer: 'Acme' }]));
+  services.files.listForAsset.mockResolvedValue(listing([{ ref: ref('datasheet'), name: 'Datasheet.pdf', isUploaded: true }]));
 }
 
-function makeConnectedFn(api: AppApi = makeApi()) {
-  return vi.fn(() => Promise.resolve({ api }));
+function panelOf(heading: HTMLElement): HTMLElement {
+  const card = heading.closest('[aria-busy]');
+  if (!(card instanceof HTMLElement)) throw new Error('Panel card not found');
+  return card;
+}
+
+type RenderOptions = {
+  services?: FakeServices;
+  api?: AppHostApi;
+  initialState?: string;
+  connect?: () => Promise<{ api: AppHostApi; initialState?: string }>;
+  deps?: AppDeps;
+};
+
+function renderApp(options: RenderOptions = {}) {
+  const services = options.services ?? makeFakeServices();
+  const api = options.api ?? makeHostApi();
+  const connect = options.connect ?? (() => Promise.resolve({ api, initialState: options.initialState }));
+
+  return render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <App
+        deps={options.deps ?? makeDeps()}
+        connectToHostApp={connect}
+        createServices={() => services}
+        renderPdf={renderTestPdf}
+      />
+    </QueryClientProvider>
+  );
 }
 
 function makeDeps(): AppDeps {
@@ -43,58 +186,3 @@ function makeLoadingDeps(): AppDeps {
     createClient: vi.fn<AppDeps['createClient']>((config) => new CogniteClient(config)),
   };
 }
-
-describe('App', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('renders loading state', () => {
-    render(<App deps={makeLoadingDeps()} connectToHostApp={() => new Promise<never>(() => undefined)} />);
-    expect(screen.getByText('Loading project...')).toBeInTheDocument();
-  });
-
-  it('renders splash with deployment targets and checklist copy', async () => {
-    render(<App deps={makeDeps()} connectToHostApp={makeConnectedFn()} />);
-    await waitFor(() => expect(screen.getByText('Welcome to Flows custom apps')).toBeInTheDocument());
-    expect(screen.getByText('App deployment checklist')).toBeInTheDocument();
-    expect(screen.getByText('Plan')).toBeInTheDocument();
-    expect(screen.getByText('Explore')).toBeInTheDocument();
-    expect(screen.getByText('Deploy')).toBeInTheDocument();
-    expect(screen.getByText('Support')).toBeInTheDocument();
-    expect(screen.getByText('Help & feedback')).toBeInTheDocument();
-    expect(screen.getByText('Your app will deploy to')).toBeInTheDocument();
-    expect(screen.getByText('org')).toBeInTheDocument();
-    expect(screen.getByText('and project')).toBeInTheDocument();
-    expect(screen.getByText('publicdata')).toBeInTheDocument();
-    expect(screen.getByText('publicdatacdm')).toBeInTheDocument();
-    expect(screen.getAllByText(/SPEC\.md/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/apps deploy --interactive/)).toBeInTheDocument();
-  });
-
-  it('syncs internal state when the open step changes', async () => {
-    const api = makeApi();
-    render(<App deps={makeDeps()} connectToHostApp={makeConnectedFn(api)} />);
-    await waitFor(() => expect(screen.getByText('App deployment checklist')).toBeInTheDocument());
-
-    await userEvent.click(screen.getByText('Explore'));
-
-    expect(api.syncInternalState).toHaveBeenCalledWith(
-      JSON.stringify({ openStep: 'Explore' })
-    );
-  });
-
-  it('restores the open step from initial state', async () => {
-    const api = makeApi();
-    render(<App
-      deps={makeDeps()}
-      connectToHostApp={() => Promise.resolve({ api, initialState: JSON.stringify({ openStep: 'Deploy' }) })}
-    />);
-    await waitFor(() => expect(screen.getByText('App deployment checklist')).toBeInTheDocument());
-
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /deploy/i })).toHaveAttribute('aria-expanded', 'true')
-    );
-    expect(screen.getByRole('button', { name: /plan/i })).toHaveAttribute('aria-expanded', 'false');
-  });
-});

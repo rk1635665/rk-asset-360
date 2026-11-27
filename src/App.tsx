@@ -1,5 +1,3 @@
-import type { ComponentProps } from 'react';
-import { useEffect, useState } from 'react';
 import { connectToHostApp as connectToHostAppImpl } from '@cognite/app-sdk';
 import type { HostAppAPI } from '@cognite/app-sdk';
 import { CogniteSdkProvider, useCogniteSdk } from '@cognite/app-sdk/react';
@@ -7,260 +5,114 @@ import { CogniteSdkProvider, useCogniteSdk } from '@cognite/app-sdk/react';
 // barrel pulls in Aura's whole dependency graph (including large libraries like
 // mermaid and shiki), which slows the build and can exhaust memory in CI.
 import { Alert, AlertDescription } from '@cognite/aura/components/alert';
-import { Badge } from '@cognite/aura/components/badge';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@cognite/aura/components/card';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@cognite/aura/components/collapsible';
 import { Loader } from '@cognite/aura/components/loader';
-import { Separator } from '@cognite/aura/components/separator';
-import { IconCaretUpDown, IconRocket } from '@tabler/icons-react';
+import type { ComponentProps } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import appConfig from '../app.json';
+import { AssetExplorer } from './components/AssetExplorer';
+import { PanelErrorBoundary } from './components/PanelErrorBoundary';
+import { LazyPdfDocument } from './components/preview/LazyPdfDocument';
+import { PdfRendererContext } from './components/preview/pdfRenderer';
+import type { RenderPdf } from './components/preview/pdfRenderer';
+import { createHostActions, HostActionsContext } from './host/hostActions';
+import { createServices as createLiveServices, ServicesContext } from './services/ServicesContext';
+import type { CdfClient, Services } from './services/ServicesContext';
+import { AssetViewStateProvider } from './state/AssetViewStateProvider';
 
-const FLOWS_DOCUMENTATION_HREF = 'https://docs.cognite.com/cdf/flows';
+/** The host capabilities this app uses. */
+export type AppHostApi = Pick<HostAppAPI, 'syncInternalState' | 'navigateExternal'>;
+type AppConnectResult = { api: AppHostApi; initialState?: string };
 
-const INTRO_COPY =
-  "Build and deploy React apps to Cognite Data Fusion in minutes. Aura, Cognite's AI-native design system, comes pre-configured so your app looks and feels at home from day one. Follow the checklist below to get started.";
-
-const CHECKLIST_STEPS = [
-  {
-    label: 'Plan',
-    badge: 'Step 1',
-    body: (
-      <>
-        Open <code>SPEC.md</code> at the repo root and describe what you want to build. If <code>.specify/</code> is
-        present, run <code>/speckit.specify</code> in Claude Code or Cursor to fill it in interactively. Otherwise, ask
-        your agent to collaborate on <code>SPEC.md</code> directly. Keep it simple and clear, then move on to building
-        when ready.
-      </>
-    ),
-  },
-  {
-    label: 'Explore',
-    badge: 'Step 2',
-    body: (
-      <>
-        Ask Cursor to review and understand your data model, then answer any follow-up questions it raises. Continue
-        refining the app by providing additional input as needed.
-      </>
-    ),
-  },
-  {
-    label: 'Deploy',
-    badge: 'Step 3',
-    body: (
-      <>
-        When ready to deploy, run <code>npx @cognite/cli apps deploy --interactive</code> in the terminal. Your app will
-        appear in the Fusion portal under Custom apps. Run the command again to redeploy new changes.
-      </>
-    ),
-  },
-] as const;
-
-type AppInternalState = { openStep: string | null };
-
-type AppApi = Pick<HostAppAPI, 'syncInternalState'>;
-type AppConnectResult = { api: AppApi; initialState?: string };
+const renderLazyPdf: RenderPdf = (props) => <LazyPdfDocument {...props} />;
 
 const loadingFallback = (
-  <main className="min-h-screen bg-muted/50 text-foreground">
-    <section className="mx-auto flex min-h-screen w-full max-w-lg flex-col justify-center p-4 sm:p-8">
-      <div className="mx-auto w-full max-w-sm">
-        <Card aria-label="Loading project" aria-live="polite">
-          <CardContent>
-            <div className="inline-flex items-center gap-3 text-muted-foreground">
-              <Loader size={20} />
-              <span>Loading project...</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </section>
+  <main className="flex min-h-screen items-center justify-center bg-background text-foreground">
+    <div role="status" className="inline-flex items-center gap-3 text-muted-foreground">
+      <Loader size={20} />
+      <span>Connecting to CDF…</span>
+    </div>
   </main>
 );
 
 const errorFallback = (
-  <main className="min-h-screen bg-muted/50 text-foreground">
-    <section className="mx-auto flex min-h-screen w-full max-w-lg flex-col justify-center p-4 sm:p-8">
-      <div className="mx-auto w-full max-w-sm">
-        <Alert>
-          <AlertDescription>Failed to connect to Fusion host</AlertDescription>
-        </Alert>
-      </div>
-    </section>
+  <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
+    <Alert variant="error" className="max-w-sm">
+      <AlertDescription>Couldn&apos;t connect to Fusion. Reload the app to try again.</AlertDescription>
+    </Alert>
   </main>
 );
 
-type AppContentProps = { api: AppApi | null; initialState?: string };
+type AppContentProps = {
+  connection: AppConnectResult;
+  createServices: (client: CdfClient) => Services;
+  renderPdf: RenderPdf;
+};
 
-function AppContent({ api, initialState }: AppContentProps) {
+function AppContent({ connection, createServices, renderPdf }: AppContentProps) {
   const client = useCogniteSdk();
-
-  const deployment = appConfig.deployments?.[0];
-  const orgLabel = deployment?.org ?? '';
-  const projectLabel = deployment?.project ?? client.project ?? '';
-
-  const [openStep, setOpenStep] = useState<string | null>(CHECKLIST_STEPS[0].label);
-
-  // initialState is restored from the ?customAppInternalState search param by the host.
-  useEffect(() => {
-    if (!initialState) return;
-    try {
-      const saved = JSON.parse(initialState) as AppInternalState;
-      if (typeof saved.openStep === 'string' || saved.openStep === null) {
-        setOpenStep(saved.openStep);
-      }
-    } catch {
-      // ignore malformed saved state
-    }
-  }, [initialState]);
-
-  function handleStepToggle(label: string, isOpen: boolean) {
-    const next = isOpen ? label : null;
-    setOpenStep(next);
-    // Writes to the ?customAppInternalState search param so the URL is bookmarkable/shareable.
-    void api?.syncInternalState(JSON.stringify({ openStep: next } satisfies AppInternalState));
-  }
+  const services = useMemo(() => createServices(client), [client, createServices]);
+  const hostActions = useMemo(() => createHostActions(connection.api), [connection.api]);
 
   return (
-    <main className="min-h-screen bg-muted/50 text-foreground">
-      <section className="mx-auto flex min-h-screen w-full max-w-3xl flex-col justify-center p-4 sm:p-8">
-        <Card>
-          <div className="p-15 gap-16">
-            <CardHeader>
-              <CardTitle as="h1">Welcome to Flows custom apps</CardTitle>
-              <CardDescription>{INTRO_COPY}</CardDescription>
-            </CardHeader>
-
-            <CardContent>
-              <Separator />
-
-              <div className="flex flex-col gap-6 pt-16">
-                <div className="flex items-center gap-2 pt-4">
-                  <IconRocket aria-hidden />
-                  <span className="text-2xl font-medium">App deployment checklist</span>
-                </div>
-
-                <div className="flex flex-col gap-4 px-4">
-                  {CHECKLIST_STEPS.map((step) => (
-                    <Collapsible
-                      key={step.label}
-                      open={openStep === step.label}
-                      onOpenChange={(isOpen) => handleStepToggle(step.label, isOpen)}
-                    >
-                      <CollapsibleTrigger className="w-full">
-                        <div className="flex w-full min-w-0 items-center justify-between gap-3 text-left">
-                          <span className="text-lg">{step.label}</span>
-                          <span className="inline-flex shrink-0 items-center gap-2">
-                            <Badge variant="mountain" background>
-                              {step.badge}
-                            </Badge>
-                            <IconCaretUpDown aria-hidden className="size-4 text-muted-foreground" />
-                          </span>
-                        </div>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent>
-                        <div className="py-2">{step.body}</div>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  ))}
-                </div>
-
-                <div className="mb-10">
-                  <Alert variant="secondary">
-                    <AlertDescription>
-                      <div className="flex flex-wrap items-center gap-2 text-lg">
-                        <span>Your app will deploy to</span>
-                        {orgLabel ? (
-                          <>
-                            <span>org</span>
-                            <Badge variant="nordic" background>
-                              {orgLabel}
-                            </Badge>
-                            <span>and project</span>
-                          </>
-                        ) : (
-                          <span>project</span>
-                        )}
-                        <Badge variant="nordic" background>
-                          {projectLabel}
-                        </Badge>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-
-                <Collapsible>
-                  <CollapsibleTrigger className="w-full">
-                    <div className="flex w-full min-w-0 items-center justify-between gap-3 text-left">
-                      <span className="text-lg">Support</span>
-                      <span className="inline-flex shrink-0 items-center gap-2">
-                        <Badge variant="mountain">
-                          Help & feedback
-                        </Badge>
-                        <IconCaretUpDown aria-hidden className="size-4 text-muted-foreground" />
-                      </span>
-                    </div>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <div className="py-2">
-                      <p>
-                        For additional support and feedback, please head to{' '}
-                        <a
-                          href={FLOWS_DOCUMENTATION_HREF}
-                          rel="noreferrer"
-                          style={{ color: '#486AED' }}
-                          target="_blank"
-                        >
-                          Flows documentation
-                        </a>
-                        .
-                      </p>
-                    </div>
-                  </CollapsibleContent>
-                </Collapsible>
-              </div>
-            </CardContent>
-          </div>
-        </Card>
-      </section>
-    </main>
+    <ServicesContext.Provider value={services}>
+      <HostActionsContext.Provider value={hostActions}>
+        <PdfRendererContext.Provider value={renderPdf}>
+          <AssetViewStateProvider api={connection.api} initialState={connection.initialState}>
+            <PanelErrorBoundary title="My Asset 360">
+              <AssetExplorer />
+            </PanelErrorBoundary>
+          </AssetViewStateProvider>
+        </PdfRendererContext.Provider>
+      </HostActionsContext.Provider>
+    </ServicesContext.Provider>
   );
 }
 
 type AppProps = {
   deps?: ComponentProps<typeof CogniteSdkProvider>['deps'];
+  /**
+   * connectToHostApp caches its connection at module level, so this call and the
+   * one CogniteSdkProvider makes share a single handshake.
+   */
   connectToHostApp?: () => Promise<AppConnectResult>;
+  /** Builds the data services from the authenticated client; defaults to live CDF. */
+  createServices?: (client: CdfClient) => Services;
+  /** Renders PDFs in the document preview; defaults to a lazily loaded pdf.js viewer. */
+  renderPdf?: RenderPdf;
 };
 
 function App({
   deps,
   connectToHostApp = deps?.connectToHostApp ?? connectToHostAppImpl,
+  createServices = createLiveServices,
+  renderPdf = renderLazyPdf,
 }: AppProps) {
   const [connection, setConnection] = useState<AppConnectResult | null>(null);
+  const [connectionFailed, setConnectionFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void connectToHostApp().then((result) => {
-      if (!cancelled) setConnection(result);
-    });
+    connectToHostApp()
+      .then((result) => {
+        if (!cancelled) setConnection(result);
+      })
+      .catch(() => {
+        if (!cancelled) setConnectionFailed(true);
+      });
     return () => {
       cancelled = true;
     };
   }, [connectToHostApp]);
 
+  if (connectionFailed) return errorFallback;
+
   return (
     <CogniteSdkProvider loadingFallback={loadingFallback} errorFallback={errorFallback} deps={deps}>
-      <AppContent api={connection?.api ?? null} initialState={connection?.initialState} />
+      {connection ? (
+        <AppContent connection={connection} createServices={createServices} renderPdf={renderPdf} />
+      ) : (
+        loadingFallback
+      )}
     </CogniteSdkProvider>
   );
 }
