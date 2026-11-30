@@ -72,15 +72,21 @@ support details.
 
 #### Asset overview and hierarchy
 
-- FR-003: System MUST show the selected asset's `name`, `description`,
-  `tags`, `aliases`, `sourceId`, `assetClass` and `type` (the last two via
-  their direct relations to `CogniteAssetClass` and `CogniteAssetType`).
+- FR-003: System MUST show the selected asset as the page heading: `name`,
+  `description`, `tags`, `aliases`, `sourceId`, `assetClass` and `type`
+  (the last two via their direct relations to `CogniteAssetClass` and
+  `CogniteAssetType`), plus `source` (as the `CogniteSourceSystem` name),
+  `sourceUpdatedTime` and `root` when present. Fields without a value are
+  left out rather than shown as dashes.
 - FR-004: System MUST show the asset's ancestor chain from `path` (root
   first) and its direct `children`, and let the user navigate to any of them.
 - FR-004a: Lists of children, time series, equipment and files are read with
-  DMS search (max 1,000 per request, no cursor). When a list reaches that
-  limit, the panel MUST say "Showing the first N … More may be linked to this
-  asset in CDF" instead of truncating silently.
+  DMS search (max 1,000 per request, no cursor). The overview reads a first
+  page of 100 of each; the full 1,000 is read only when a dialog needs the
+  whole list and the first page was cut off (key figures show "100+" until
+  then). When a list reaches the limit it was read with, the panel MUST say
+  "Showing the first N … More may be linked to this asset in CDF" instead of
+  truncating silently.
 
 #### Sensor trends (historian replacement)
 
@@ -112,8 +118,20 @@ support details.
   the future) or **No end date** (no `endTime`, start in the past or unknown).
   CDF can't tell whether past work without an end time is still open, so the
   app doesn't claim it is.
-- FR-011: System MUST page activities (default page size 25) and never load
-  all of an asset's activities in one request.
+- FR-011: System MUST read the newest 100 activities first, then the newest
+  1,000 (the DMS maximum) when more exist and the timeline or the table needs
+  them, and say so when even more exist; the exact total
+  comes from an `aggregate` count. The overview card shows the five newest
+  (no scrolling); **View all** opens the full table in a dialog with page
+  numbers (10 per page), not a "load more" list.
+- FR-011a: Activities MUST be shown as a table (Aura DataGrid) with Activity,
+  Work order, Start, End (dates only), Duration and Status columns. All-caps
+  source names are shown in sentence case (tags and short abbreviations kept),
+  with the original name on hover. The work order is read from the
+  description (for example `FAO-154444`), else the name, else `sourceId`.
+  Activities on the same work order are grouped under one expandable row. A
+  status filter (All / Completed / Planned / No end date, with counts of the
+  activities) is host-synced (FR-017).
 
 #### Equipment
 
@@ -126,7 +144,7 @@ support details.
 - FR-013: System MUST list files linked to the asset by filtering
   `CogniteFile` with `containsAny` on `assets` = the asset's instance ID,
   showing `name`, `mimeType`, `directory` and `category`.
-- FR-014: System MUST preview uploaded files in the app: PDFs (paged, via
+- FR-014: System MUST preview uploaded files in a dialog over the page: PDFs (paged, via
   react-pdf/pdf.js, loaded on demand), images and text. It gets a download
   link from the Files API by `instanceId` and downloads the bytes from the
   CDF cluster (allowed by the Flows CSP). Other types (for example Office
@@ -134,16 +152,82 @@ support details.
   opens the download link through the host's `navigateExternal`. Files with
   `isUploaded` = false MUST be listed but not openable.
 
+#### Briefing aids
+
+- FR-020: Above the panels, a key-figures strip MUST show: last data point
+  (newest latest value across the asset's series, with relative time and a
+  warning when older than 24 hours), number of time series, number of
+  activities (exact, from a DMS `aggregate` count with the same
+  `containsAny` filter), last maintenance (newest activity that has
+  started), number of equipment and number of documents (when none are
+  linked, the number of "possibly related" documents, labelled as such).
+  Each tile opens the matching detail dialog. Each figure loads
+  and fails on its own; all but the activity count reuse panel queries.
+- FR-021: Each trend MUST show the raw latest value (the same value the
+  series list shows), a min–max band from the aggregates, a stale-data
+  warning when the latest point is older than 24 hours ("Live" otherwise),
+  and dashed markers at the start of loaded activities that fall inside the
+  charted window, listed with their dates under the chart. A statistics row
+  shows the period average, minimum and maximum (with when they occurred),
+  change over the period (absolute and %), range and number of aggregate
+  points with their granularity; the chart also draws the period average
+  and marks the highest and lowest points. Axis labels show the time of day
+  for windows up to two days and the date for longer ones. Every chart keeps
+  a text summary.
+- FR-022: A maintenance timeline MUST show activities per year, stacked by
+  status (first year with activity to the current year, at most 15 years),
+  with total, busiest year, average per year and share completed. Its
+  dialog adds a larger chart and a table per year. DMS histograms only
+  bucket numeric properties, so it is built from one bounded `/list` of the
+  newest 1,000 activities, and says so when there are more.
+- FR-023: When no file is linked to the asset, the documents panel MUST
+  suggest up to 10 files whose `name` or `description` mentions the asset
+  name (`/search` on `CogniteFile`), clearly labelled "Possibly related",
+  with the same preview.
+- FR-024: The asset header MUST offer **Brief me with Atlas**: it opens the
+  Fusion Atlas sidebar (`sendAgentLayoutMode`) and starts a new conversation
+  (`sendAgentMessage`) with the asset's name, IDs, description, series count,
+  newest data point and latest activity. It reports a failure inline.
+- FR-025: The app MUST have one Aura Topbar: app mark, breadcrumb
+  (My Asset 360 › asset name; the first segment returns to the start page),
+  a light/dark theme switcher (saved in local storage, a personal
+  preference rather than shared view state) and an Atlas launcher.
+- FR-026: The overview MUST show raised blocks (white with a border and
+  shadow on a grey page; dark-mode equivalents) with at most two blocks per
+  row, and every chart on a row of its own: header, key figures, sensor
+  trends, then recent maintenance beside hierarchy, then the timeline, then
+  documents beside equipment. Each block has a decorative icon, and its
+  title is a link that opens a detail dialog (trends, activities, timeline,
+  hierarchy, equipment, documents); the document preview is a dialog too.
+  Dialogs close with Esc, the close button or a click outside; the open
+  dialog is host-synced (FR-017). Links and navigating rows take the link
+  colour with an underline on hover. Empty blocks collapse to one line.
+- FR-028: The app MUST offer **Back to <asset>** and **Forward** buttons that
+  move between the assets the user opened (search, hierarchy, breadcrumb),
+  like a browser. The last 5 steps each way are kept in the host-synced
+  state, so they survive a reload.
+- FR-029: Keyboard shortcuts: `/` focuses the asset search; `[` and `]` go back
+  and forward between assets. They never fire while the user is typing in a
+  field, holds a modifier key or has a dialog open (so they never act on the
+  page behind a pop-up), and are shown next to the controls. The search
+  results close on Escape or a click outside and reopen on focus or click.
+- FR-027: Panels and key figures MUST enter with Aura motion: ~400 ms
+  entrance easing, 33 ms stagger, no exit stagger, nothing when the user
+  prefers reduced motion. Colours MUST be Aura tokens only: `chart-*` for
+  plotted data, `decorative-*` for key-figure accents, semantic
+  success/warning/critical for status.
+
 #### Resilience, state and sharing
 
-- FR-015: Each panel (overview, hierarchy, time series, activities,
+- FR-015: Each panel (asset header, key figures, hierarchy, time series, activities, timeline,
   equipment, files) MUST load, fail and retry independently. One panel's
   failure MUST NOT blank or block any other panel.
 - FR-015a: A render-time error in a panel MUST be contained to that panel by
   an error boundary with **Try again**; the rest of the page keeps working.
 - FR-016: Each panel MUST have distinct loading, empty and error states.
 - FR-017: System MUST sync the selected asset (`space` + `externalId`),
-  time range, focused panel, search query and open document to the host
+  time range, open detail dialog, search query, open document and activity
+  status filter to the host
   with `syncInternalState`, and restore them from `initialState` on load.
 - FR-018: System MUST read CDF through the SDK client from
   `useCogniteSdk()` and never hardcode the cluster URL or project.
@@ -205,12 +289,12 @@ All views are from Cognite's Core Data Model, `cdf_cdm/CogniteCore/v1`.
 
 | View | Used for | Key properties and relations |
 | --- | --- | --- |
-| `cdf_cdm.CogniteAsset:v1` | Search, overview, hierarchy | `name`, `description`, `tags`, `aliases`, `sourceId`, `parent`, `root`, `path` (list, max 100), `assetClass`, `type`; reverse: `children`, `equipment`, `timeSeries`, `activities`, `files` |
+| `cdf_cdm.CogniteAsset:v1` | Search, header, hierarchy | `name`, `description`, `tags`, `aliases`, `sourceId`, `source`, `sourceUpdatedTime`, `parent`, `root`, `path` (list, max 100), `assetClass`, `type`; reverse: `children`, `equipment`, `timeSeries`, `activities`, `files` |
 | `cdf_cdm.CogniteTimeSeries:v1` | Sensor trends | `name`, `type` (`numeric` / `string` / `state`), `isStep`, `unit`, `sourceUnit`, `assets` (list, max 1,200) |
 | `cdf_cdm.CogniteActivity:v1` | Maintenance history | `name`, `description`, `sourceId`, `startTime`, `endTime`, `scheduledStartTime`, `scheduledEndTime`, `assets` (list, max 1,200), `equipment`, `timeSeries` |
 | `cdf_cdm.CogniteEquipment:v1` | Equipment panel | `name`, `manufacturer`, `serialNumber`, `equipmentType`, `asset` (single direct relation), `files` |
 | `cdf_cdm.CogniteFile:v1` | Documents | `name`, `mimeType`, `directory`, `isUploaded`, `uploadedTime`, `category`, `assets` (list, max 1,200) |
-| `cdf_cdm.CogniteAssetClass:v1`, `CogniteAssetType:v1`, `CogniteEquipmentType:v1`, `CogniteFileCategory:v1`, `CogniteUnit:v1` | Display labels only | `name` |
+| `cdf_cdm.CogniteAssetClass:v1`, `CogniteAssetType:v1`, `CogniteSourceSystem:v1`, `CogniteEquipmentType:v1`, `CogniteFileCategory:v1`, `CogniteUnit:v1` | Display labels only | `name` |
 
 **How relations are read.** This decides the query design:
 
@@ -232,6 +316,9 @@ All views are from Cognite's Core Data Model, `cdf_cdm/CogniteCore/v1`.
   `instanceId`
   ([docs](https://docs.cognite.com/api-reference/concepts/20230101/time-series-data#identify-time-series)).
   File previews get a download link from the Files API by `instanceId`.
+- The activity count uses `/aggregate` (`count` on `externalId`) with the
+  same `containsAny` filter; "possibly related" documents use `/search` with
+  a text query on `name` and `description`.
 - Every request goes through the shared scheduler in
   `src/lib/requestScheduler.ts` (FR-019).
 
