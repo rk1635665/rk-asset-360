@@ -18,7 +18,9 @@ describe(useEquipmentPanelViewModel.name, () => {
   it('is loading while equipment is fetched', () => {
     services.equipment.listForAsset.mockReturnValue(pending());
 
-    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), {
+      wrapper: createWrapper({ services }),
+    });
 
     expect(result.current.status).toBe('loading');
   });
@@ -32,7 +34,9 @@ describe(useEquipmentPanelViewModel.name, () => {
     );
     services.labels.getNames.mockResolvedValue(new Map([['test-instances:et-motor', 'Electric motor']]));
 
-    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), {
+      wrapper: createWrapper({ services }),
+    });
 
     await waitFor(() => expect(result.current.items[0]?.equipmentTypeName).toBe('Electric motor'));
     expect(result.current.status).toBe('ready');
@@ -43,13 +47,17 @@ describe(useEquipmentPanelViewModel.name, () => {
   it('passes on that the list hit the server limit', async () => {
     services.equipment.listForAsset.mockResolvedValue(listing([{ ref: ref('motor'), name: 'Motor' }], true));
 
-    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), {
+      wrapper: createWrapper({ services }),
+    });
 
     await waitFor(() => expect(result.current.isTruncated).toBe(true));
   });
 
   it('is empty when there is no equipment', async () => {
-    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), {
+      wrapper: createWrapper({ services }),
+    });
 
     await waitFor(() => expect(result.current.status).toBe('empty'));
   });
@@ -57,7 +65,9 @@ describe(useEquipmentPanelViewModel.name, () => {
   it('reports errors and retries', async () => {
     services.equipment.listForAsset.mockRejectedValueOnce(new Error('Forbidden')).mockResolvedValueOnce(listing([]));
 
-    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+    const { result } = renderHook(() => useEquipmentPanelViewModel(ref('pump')), {
+      wrapper: createWrapper({ services }),
+    });
 
     await waitFor(() => expect(result.current.status).toBe('error'));
     expect(result.current.errorMessage).toBe('Forbidden');

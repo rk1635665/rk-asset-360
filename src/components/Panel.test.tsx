@@ -49,6 +49,19 @@ describe(Panel.name, () => {
 
     expect(screen.getByText('Something went wrong.')).toBeInTheDocument();
   });
+
+  it('keeps content inside the card, whatever its width', () => {
+    // happy-dom does no layout, so check the classes that make long content truncate instead of overflowing.
+    const { container } = render(
+      <Panel title="Recent maintenance" status="ready" onRetry={vi.fn()} emptyTitle="None" emptyDescription="None">
+        <p>{'*** Sikkerhetskritisk instrumentering system *** '.repeat(10)}</p>
+      </Panel>
+    );
+
+    const body = container.querySelector('[data-slot="panel-body"]');
+    expect(body).toHaveClass('w-full', 'min-w-0');
+    expect(container.querySelector('[data-slot="card"]')).toHaveClass('min-w-0');
+  });
 });
 
 function renderPanel(status: PanelStatus, onRetry: () => void = vi.fn()) {

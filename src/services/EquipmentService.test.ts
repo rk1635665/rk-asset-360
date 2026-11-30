@@ -17,7 +17,9 @@ describe(DmsEquipmentService.name, () => {
   });
 
   it('searches equipment on the single asset relation and sorts by name', async () => {
-    instances.search.mockResolvedValue({ items: [rawEquipment('b', { name: 'Motor' }), rawEquipment('a', { name: 'Impeller' })] });
+    instances.search.mockResolvedValue({
+      items: [rawEquipment('b', { name: 'Motor' }), rawEquipment('a', { name: 'Impeller' })],
+    });
 
     const equipment = await service.listForAsset(ref('pump'));
 
@@ -37,9 +39,20 @@ describe(DmsEquipmentService.name, () => {
   });
 
   it('reports truncation when the search limit is reached', async () => {
-    instances.search.mockResolvedValue({ items: Array.from({ length: 1000 }, (_, index) => rawEquipment(`e${index}`)) });
+    instances.search.mockResolvedValue({
+      items: Array.from({ length: 1000 }, (_, index) => rawEquipment(`e${index}`)),
+    });
 
     expect((await service.listForAsset(ref('pump'))).isTruncated).toBe(true);
+  });
+
+  it('reads a smaller page when asked and reports truncation against it', async () => {
+    instances.search.mockResolvedValue({ items: Array.from({ length: 100 }, (_, index) => rawEquipment(`e${index}`)) });
+
+    const equipment = await service.listForAsset(ref('pump'), 100);
+
+    expect(instances.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
+    expect(equipment.isTruncated).toBe(true);
   });
 
   it('propagates request errors', async () => {

@@ -18,15 +18,20 @@ import { createHostActions, HostActionsContext } from './host/hostActions';
 import { createServices as createLiveServices, ServicesContext } from './services/ServicesContext';
 import type { CdfClient, Services } from './services/ServicesContext';
 import { AssetViewStateProvider } from './state/AssetViewStateProvider';
+import type { ThemeEnvironment } from './theme/theme';
+import { ThemeProvider } from './theme/ThemeProvider';
 
 /** The host capabilities this app uses. */
-export type AppHostApi = Pick<HostAppAPI, 'syncInternalState' | 'navigateExternal'>;
+export type AppHostApi = Pick<
+  HostAppAPI,
+  'syncInternalState' | 'navigateExternal' | 'sendAgentLayoutMode' | 'sendAgentMessage'
+>;
 type AppConnectResult = { api: AppHostApi; initialState?: string };
 
 const renderLazyPdf: RenderPdf = (props) => <LazyPdfDocument {...props} />;
 
 const loadingFallback = (
-  <main className="flex min-h-screen items-center justify-center bg-background text-foreground">
+  <main className="flex min-h-screen items-center justify-center bg-muted-background text-base-foreground">
     <div role="status" className="inline-flex items-center gap-3 text-muted-foreground">
       <Loader size={20} />
       <span>Connecting to CDF…</span>
@@ -35,7 +40,7 @@ const loadingFallback = (
 );
 
 const errorFallback = (
-  <main className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
+  <main className="flex min-h-screen items-center justify-center bg-muted-background p-4 text-base-foreground">
     <Alert variant="error" className="max-w-sm">
       <AlertDescription>Couldn&apos;t connect to Fusion. Reload the app to try again.</AlertDescription>
     </Alert>
@@ -46,25 +51,28 @@ type AppContentProps = {
   connection: AppConnectResult;
   createServices: (client: CdfClient) => Services;
   renderPdf: RenderPdf;
+  themeEnvironment?: ThemeEnvironment;
 };
 
-function AppContent({ connection, createServices, renderPdf }: AppContentProps) {
+function AppContent({ connection, createServices, renderPdf, themeEnvironment }: AppContentProps) {
   const client = useCogniteSdk();
   const services = useMemo(() => createServices(client), [client, createServices]);
   const hostActions = useMemo(() => createHostActions(connection.api), [connection.api]);
 
   return (
-    <ServicesContext.Provider value={services}>
-      <HostActionsContext.Provider value={hostActions}>
-        <PdfRendererContext.Provider value={renderPdf}>
-          <AssetViewStateProvider api={connection.api} initialState={connection.initialState}>
-            <PanelErrorBoundary title="My Asset 360">
-              <AssetExplorer />
-            </PanelErrorBoundary>
-          </AssetViewStateProvider>
-        </PdfRendererContext.Provider>
-      </HostActionsContext.Provider>
-    </ServicesContext.Provider>
+    <ThemeProvider environment={themeEnvironment}>
+      <ServicesContext.Provider value={services}>
+        <HostActionsContext.Provider value={hostActions}>
+          <PdfRendererContext.Provider value={renderPdf}>
+            <AssetViewStateProvider api={connection.api} initialState={connection.initialState}>
+              <PanelErrorBoundary title="My Asset 360">
+                <AssetExplorer />
+              </PanelErrorBoundary>
+            </AssetViewStateProvider>
+          </PdfRendererContext.Provider>
+        </HostActionsContext.Provider>
+      </ServicesContext.Provider>
+    </ThemeProvider>
   );
 }
 
@@ -79,6 +87,8 @@ type AppProps = {
   createServices?: (client: CdfClient) => Services;
   /** Renders PDFs in the document preview; defaults to a lazily loaded pdf.js viewer. */
   renderPdf?: RenderPdf;
+  /** Where the light/dark choice is read, saved and applied; defaults to the browser. */
+  themeEnvironment?: ThemeEnvironment;
 };
 
 function App({
@@ -86,6 +96,7 @@ function App({
   connectToHostApp = deps?.connectToHostApp ?? connectToHostAppImpl,
   createServices = createLiveServices,
   renderPdf = renderLazyPdf,
+  themeEnvironment,
 }: AppProps) {
   const [connection, setConnection] = useState<AppConnectResult | null>(null);
   const [connectionFailed, setConnectionFailed] = useState(false);
@@ -109,7 +120,12 @@ function App({
   return (
     <CogniteSdkProvider loadingFallback={loadingFallback} errorFallback={errorFallback} deps={deps}>
       {connection ? (
-        <AppContent connection={connection} createServices={createServices} renderPdf={renderPdf} />
+        <AppContent
+          connection={connection}
+          createServices={createServices}
+          renderPdf={renderPdf}
+          themeEnvironment={themeEnvironment}
+        />
       ) : (
         loadingFallback
       )}

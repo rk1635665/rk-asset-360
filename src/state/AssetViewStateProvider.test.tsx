@@ -10,11 +10,11 @@ import { useAssetViewState } from './viewStateContext';
 describe(AssetViewStateProvider.name, () => {
   it('seeds state from the host initialState', () => {
     const api = makeApi();
-    const initialState = JSON.stringify({ asset: { space: 's', externalId: 'pump' }, range: '90d', panel: 'files' });
+    const initialState = JSON.stringify({ asset: { space: 's', externalId: 'pump' }, range: '90d', dialog: 'files' });
 
     const { result } = renderHook(() => useAssetViewState(), { wrapper: makeWrapper(api, initialState) });
 
-    expect(result.current.state).toMatchObject({ asset: { space: 's', externalId: 'pump' }, range: '90d', panel: 'files' });
+    expect(result.current.state).toMatchObject({ asset: { space: 's', externalId: 'pump' }, range: '90d', dialog: 'files' });
     expect(api.syncInternalState).not.toHaveBeenCalled();
   });
 
@@ -40,12 +40,24 @@ describe(AssetViewStateProvider.name, () => {
     await waitFor(() => expect(JSON.parse(lastSynced(api))).toMatchObject({ query: '', file: null }));
   });
 
-  it('updates the focused panel', () => {
+  it('opens and closes a detail dialog', () => {
     const { result } = renderHook(() => useAssetViewState(), { wrapper: makeWrapper(makeApi()) });
 
-    act(() => result.current.setPanel('trends'));
+    act(() => result.current.openDialog('trends'));
+    expect(result.current.state.dialog).toBe('trends');
 
-    expect(result.current.state.panel).toBe('trends');
+    act(() => result.current.openDialog(null));
+    expect(result.current.state.dialog).toBeNull();
+  });
+
+  it('updates the activity filter and resets it when another asset opens', () => {
+    const { result } = renderHook(() => useAssetViewState(), { wrapper: makeWrapper(makeApi()) });
+
+    act(() => result.current.setActivityFilter('planned'));
+    expect(result.current.state.activityFilter).toBe('planned');
+
+    act(() => result.current.selectAsset({ space: 's', externalId: 'other' }));
+    expect(result.current.state.activityFilter).toBe('all');
   });
 
   it('keeps working when the host rejects a sync', async () => {

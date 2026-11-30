@@ -1,70 +1,54 @@
-import { Alert, AlertDescription } from '@cognite/aura/components/alert';
-import { Badge } from '@cognite/aura/components/badge';
-import { Button } from '@cognite/aura/components/button';
-import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@cognite/aura/components/item';
+import { IconTool } from '@tabler/icons-react';
 
-import { refKey } from '@/domain/instance';
 import type { InstanceRef } from '@/domain/instance';
-import { formatDateRange } from '@/lib/format';
+import { formatCount } from '@/lib/format';
+import { useAssetViewState } from '@/state/viewStateContext';
 import { useActivitiesPanelViewModel } from '@/viewmodels/useActivitiesPanelViewModel';
-import type { ActivityRow, ActivityStatus } from '@/viewmodels/useActivitiesPanelViewModel';
+import type { ActivitiesPanelViewModel } from '@/viewmodels/useActivitiesPanelViewModel';
 
 import { Panel } from '../Panel';
+import type { PanelVariant } from '../Panel';
 
-const STATUS_BADGES: Record<ActivityStatus, { label: string; variant: 'archived' | 'inProgress' | 'secondary' }> = {
-  completed: { label: 'Completed', variant: 'archived' },
-  planned: { label: 'Planned', variant: 'inProgress' },
-  'no-end-date': { label: 'No end date', variant: 'secondary' },
-};
+import { ActivitiesTable } from './ActivitiesTable';
+import { RecentActivities } from './RecentActivities';
 
-function describeActivity(activity: ActivityRow): string {
-  const dates = activity.startTime
-    ? formatDateRange({ start: activity.startTime, end: activity.endTime })
-    : `Planned ${formatDateRange({ start: activity.scheduledStartTime, end: activity.scheduledEndTime })}`;
-  return [activity.sourceId, dates, activity.description].filter(Boolean).join(' · ');
+function describeActivities(vm: ActivitiesPanelViewModel): string {
+  if (vm.totalCount === undefined) return 'Work orders and other activities, newest first';
+  const loaded = vm.isTruncated ? ` · showing the newest ${formatCount(vm.loadedCount)}` : '';
+  return `${formatCount(vm.totalCount)} linked in CDF${loaded}`;
 }
 
-/** Maintenance history (FR-009 to FR-011). */
-export function ActivitiesPanel({ asset, className }: { asset: InstanceRef; className?: string }) {
-  const vm = useActivitiesPanelViewModel(asset);
+/** Maintenance history (FR-009 to FR-011a, FR-020). */
+export function ActivitiesPanel({
+  asset,
+  variant = 'card',
+  className,
+}: {
+  asset: InstanceRef;
+  variant?: PanelVariant;
+  className?: string;
+}) {
+  // In a pop-up the panel lists everything, so it asks for the full read.
+  const vm = useActivitiesPanelViewModel(asset, variant === 'bare' ? 'full' : 'overview');
+  const { openDialog } = useAssetViewState();
 
   return (
     <Panel
-      title="Maintenance activities"
-      description="Work orders and other activities, newest first"
+      icon={IconTool}
+      accent="bg-decorative-4-background text-decorative-4-foreground"
+      onOpen={variant === 'card' ? () => openDialog('activities') : undefined}
+      title={variant === 'card' ? 'Recent maintenance' : 'Maintenance activities'}
+      description={describeActivities(vm)}
       status={vm.status}
       errorMessage={vm.errorMessage}
       onRetry={vm.retry}
       emptyTitle="No activities"
       emptyDescription="No work orders or other activities are linked to this asset in CDF."
+      compactEmpty={variant === 'card'}
+      variant={variant}
       className={className}
     >
-      <div className="space-y-4">
-        <ItemGroup aria-label="Activities">
-          {vm.items.map((activity) => {
-            const badge = STATUS_BADGES[activity.status];
-            return (
-              <Item key={refKey(activity.ref)}>
-                <ItemContent>
-                  <ItemTitle>{activity.name}</ItemTitle>
-                  <ItemDescription>{describeActivity(activity)}</ItemDescription>
-                </ItemContent>
-                <Badge variant={badge.variant}>{badge.label}</Badge>
-              </Item>
-            );
-          })}
-        </ItemGroup>
-        {vm.loadMoreErrorMessage ? (
-          <Alert variant="error">
-            <AlertDescription>Couldn&apos;t load more activities: {vm.loadMoreErrorMessage}</AlertDescription>
-          </Alert>
-        ) : null}
-        {vm.hasMore ? (
-          <Button variant="secondary" onClick={vm.loadMore} disabled={vm.isLoadingMore}>
-            {vm.isLoadingMore ? 'Loading…' : 'Load more activities'}
-          </Button>
-        ) : null}
-      </div>
+      {variant === 'card' ? <RecentActivities vm={vm} /> : <ActivitiesTable vm={vm} />}
     </Panel>
   );
 }

@@ -8,6 +8,14 @@ import type { CdmViewId, FilterDefinition, InstanceRef } from '@/domain/instance
 export const SEARCH_LIMIT = 1000;
 
 /**
+ * Size of the first read for an asset's linked items. The overview only shows
+ * a few of each, so it never waits on a 1,000-item response; the full read
+ * (`SEARCH_LIMIT`) happens only when a pop-up needs the whole list and this
+ * first page was cut off.
+ */
+export const FIRST_PAGE_LIMIT = 100;
+
+/**
  * Filter for nodes whose `assets` list contains the asset.
  *
  * CogniteTimeSeries, CogniteActivity and CogniteFile link to assets through a

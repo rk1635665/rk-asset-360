@@ -82,7 +82,9 @@ describe(DmsAssetService.name, () => {
 
   describe('listChildren', () => {
     it('searches on the parent relation and sorts children by name', async () => {
-      instances.search.mockResolvedValue({ items: [rawAsset('b', { name: 'Beta' }), rawAsset('a', { name: 'Alpha' })] });
+      instances.search.mockResolvedValue({
+        items: [rawAsset('b', { name: 'Beta' }), rawAsset('a', { name: 'Alpha' })],
+      });
 
       const children = await service.listChildren(ref('area'));
 
@@ -106,6 +108,15 @@ describe(DmsAssetService.name, () => {
       instances.search.mockResolvedValue({ items: many });
 
       expect((await service.listChildren(ref('area'))).isTruncated).toBe(true);
+    });
+
+    it('reads a smaller page of children when asked and reports truncation against it', async () => {
+      instances.search.mockResolvedValue({ items: Array.from({ length: 100 }, (_, index) => rawAsset(`c${index}`)) });
+
+      const children = await service.listChildren(ref('pump'), 100);
+
+      expect(instances.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
+      expect(children.isTruncated).toBe(true);
     });
 
     it('propagates request errors', async () => {

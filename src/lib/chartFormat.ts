@@ -1,9 +1,10 @@
-import { formatDateTime, formatShortDate, formatValue } from './format';
+import { formatAxisTime, formatDateTime, formatValue } from './format';
 
 /** Formatters handed to recharts; kept here so they're testable without a rendered chart. */
 
-export function formatTimeTick(value: number): string {
-  return formatShortDate(value);
+/** Tick formatter for a chart that spans `windowMs`. */
+export function timeTickFormatter(windowMs: number): (value: number) => string {
+  return (value) => formatAxisTime(value, windowMs);
 }
 
 export function formatValueTick(value: number): string {
@@ -16,6 +17,9 @@ export function formatTooltipLabel(payload: { payload?: Record<string, unknown> 
   return typeof timestamp === 'number' ? formatDateTime(timestamp) : '';
 }
 
-export function tooltipValueFormatter(unit?: string): (value: string | number) => string {
-  return (value) => formatValue(typeof value === 'number' ? value : Number(value), unit);
+export function tooltipValueFormatter(unit?: string): (value: string | number | (string | number)[]) => string {
+  return (value) => {
+    if (Array.isArray(value)) return value.map((item) => formatValue(Number(item), unit)).join(' – ');
+    return formatValue(typeof value === 'number' ? value : Number(value), unit);
+  };
 }

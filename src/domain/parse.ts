@@ -39,6 +39,9 @@ const assetSchema = describableSchema.extend({
   assetClass: optionalRef,
   type: optionalRef,
   path: refList,
+  root: optionalRef,
+  source: optionalRef,
+  sourceUpdatedTime: optionalText,
 });
 
 const timeSeriesSchema = describableSchema.extend({
@@ -100,6 +103,9 @@ export function parseAsset(instance: RawInstance): AssetDetails {
     assetClass: data.assetClass,
     assetType: data.type,
     path: data.path,
+    root: data.root,
+    source: data.source,
+    sourceUpdatedTime: data.sourceUpdatedTime,
   };
 }
 

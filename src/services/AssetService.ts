@@ -16,7 +16,7 @@ export interface AssetService {
   /** Full asset details, or null when the asset doesn't exist or isn't readable. */
   retrieve(asset: InstanceRef): Promise<AssetDetails | null>;
   /** Direct children through CogniteAsset.parent, up to the search limit (FR-004). */
-  listChildren(asset: InstanceRef): Promise<Listing<AssetSummary>>;
+  listChildren(asset: InstanceRef, limit?: number): Promise<Listing<AssetSummary>>;
 }
 
 const ASSET_VIEW = cdmView('CogniteAsset');
@@ -61,17 +61,17 @@ export class DmsAssetService implements AssetService {
     return item ? parseAsset(item) : null;
   }
 
-  async listChildren(asset: InstanceRef): Promise<Listing<AssetSummary>> {
+  async listChildren(asset: InstanceRef, limit: number = SEARCH_LIMIT): Promise<Listing<AssetSummary>> {
     const response = await this.scheduler.run(() =>
       this.instances.search({
         view: ASSET_VIEW,
         instanceType: 'node',
         filter: relationEqualsFilter('CogniteAsset', 'parent', asset),
-        limit: SEARCH_LIMIT,
+        limit,
       })
     );
     const items = response.items.map((item) => toSummary(parseAsset(item)));
     items.sort((a, b) => a.name.localeCompare(b.name));
-    return { items, isTruncated: response.items.length >= SEARCH_LIMIT };
+    return { items, isTruncated: response.items.length >= limit };
   }
 }

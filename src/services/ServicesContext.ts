@@ -15,7 +15,7 @@ import type { FetchFn, FileService } from './FileService';
 import { DmsLabelService } from './LabelService';
 import type { LabelService } from './LabelService';
 import { CdfTimeSeriesService } from './TimeSeriesService';
-import type { TimeSeriesService } from './TimeSeriesService';
+import type { DatapointsClient, TimeSeriesService } from './TimeSeriesService';
 
 export type Services = {
   assets: AssetService;
@@ -28,8 +28,8 @@ export type Services = {
 
 /** The slice of the SDK client the services use. */
 export type CdfClient = {
-  instances: Pick<CogniteClient['instances'], 'search' | 'list' | 'retrieve'>;
-  datapoints: Pick<CogniteClient['datapoints'], 'retrieve' | 'retrieveLatest'>;
+  instances: Pick<CogniteClient['instances'], 'search' | 'list' | 'retrieve' | 'aggregate'>;
+  datapoints: DatapointsClient;
   files: Pick<CogniteClient['files'], 'getDownloadUrls'>;
 };
 

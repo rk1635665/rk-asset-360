@@ -1,15 +1,13 @@
-import { useQuery } from '@tanstack/react-query';
-
 import { refKey, sameRef } from '@/domain/instance';
 import type { InstanceRef } from '@/domain/instance';
 import type { AssetSummary } from '@/domain/models';
 import { errorMessage } from '@/lib/format';
-import { useServices } from '@/services/ServicesContext';
 import { useAssetViewState } from '@/state/viewStateContext';
 
 import { toPanelStatus } from './panelStatus';
 import type { PanelStatus } from './panelStatus';
-import { assetQueryKey } from './useAssetOverviewViewModel';
+import { useAssetQuery, useChildrenQuery, useLabelNamesQuery } from './queries';
+import type { ReadDepth } from './queries';
 
 export type HierarchyViewModel = {
   status: PanelStatus;
@@ -25,19 +23,14 @@ export type HierarchyViewModel = {
 };
 
 /** Hierarchy panel (FR-004): ancestors from CogniteAsset.path and direct children. */
-export function useHierarchyViewModel(asset: InstanceRef): HierarchyViewModel {
-  const { assets, labels } = useServices();
+export function useHierarchyViewModel(asset: InstanceRef, depth: ReadDepth = 'overview'): HierarchyViewModel {
   const { selectAsset } = useAssetViewState();
 
-  const details = useQuery({ queryKey: assetQueryKey(asset), queryFn: () => assets.retrieve(asset) });
-  const children = useQuery({ queryKey: ['asset-children', refKey(asset)], queryFn: () => assets.listChildren(asset) });
+  const details = useAssetQuery(asset);
+  const children = useChildrenQuery(asset, depth);
 
   const ancestorRefs = (details.data?.path ?? []).filter((ref) => !sameRef(ref, asset));
-  const ancestorNames = useQuery({
-    queryKey: ['labels', ...ancestorRefs.map(refKey)],
-    enabled: ancestorRefs.length > 0,
-    queryFn: () => labels.getNames(ancestorRefs),
-  });
+  const ancestorNames = useLabelNamesQuery(ancestorRefs);
 
   const ancestors = ancestorRefs.map((ref) => ({
     ref,

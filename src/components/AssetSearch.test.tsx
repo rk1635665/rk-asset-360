@@ -47,6 +47,44 @@ describe(AssetSearch.name, () => {
     expect(screen.getByText('p-2')).toBeInTheDocument();
   });
 
+  it('closes the results on Escape or a click outside, and reopens them on focus', async () => {
+    services.assets.search.mockResolvedValue([{ ref: ref('p-1'), name: 'Pump 1' }]);
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <AssetSearch />
+      </>,
+      { wrapper: createWrapper({ services }) }
+    );
+    const input = screen.getByLabelText('Find an asset');
+    await userEvent.type(input, 'pump');
+    expect(await screen.findByRole('list', { name: 'Search results' })).toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('list', { name: 'Search results' })).not.toBeInTheDocument();
+
+    await userEvent.click(input);
+    expect(await screen.findByRole('list', { name: 'Search results' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    expect(screen.queryByRole('list', { name: 'Search results' })).not.toBeInTheDocument();
+  });
+
+  it('jumps to the search with the / shortcut', async () => {
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <AssetSearch />
+      </>,
+      { wrapper: createWrapper({ services }) }
+    );
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+
+    await userEvent.keyboard('/');
+
+    expect(screen.getByLabelText('Find an asset')).toHaveFocus();
+  });
+
   it('explains when nothing matches', async () => {
     render(<AssetSearch />, { wrapper: createWrapper({ services }) });
 

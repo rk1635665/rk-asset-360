@@ -2,7 +2,7 @@ import type { HostAppAPI } from '@cognite/app-sdk';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { parseViewState, serializeViewState } from './viewState';
+import { goBack, goForward, navigateTo, parseViewState, serializeViewState } from './viewState';
 import type { AssetViewState } from './viewState';
 import { AssetViewStateContext } from './viewStateContext';
 import type { AssetViewStateContextValue } from './viewStateContext';
@@ -19,7 +19,7 @@ type AssetViewStateProviderProps = {
 /**
  * Owns the host-synced view state: seeds it from `initialState` and pushes every
  * change to the host with `syncInternalState`, so reloads and shared links
- * restore the same asset, time range, panel, search and document.
+ * restore the same asset, time range, open dialog, search and document.
  */
 export function AssetViewStateProvider({ api, initialState, children }: AssetViewStateProviderProps) {
   const [state, setState] = useState<AssetViewState>(() => parseViewState(initialState));
@@ -36,11 +36,14 @@ export function AssetViewStateProvider({ api, initialState, children }: AssetVie
   const value = useMemo<AssetViewStateContextValue>(
     () => ({
       state,
-      selectAsset: (asset) => setState((previous) => ({ ...previous, asset, file: null, query: '' })),
+      selectAsset: (asset) => setState((previous) => navigateTo(previous, asset)),
+      goBack: () => setState(goBack),
+      goForward: () => setState(goForward),
       setRange: (range) => setState((previous) => ({ ...previous, range })),
-      setPanel: (panel) => setState((previous) => ({ ...previous, panel })),
+      openDialog: (dialog) => setState((previous) => ({ ...previous, dialog })),
       setQuery: (query) => setState((previous) => ({ ...previous, query })),
       openFile: (file) => setState((previous) => ({ ...previous, file })),
+      setActivityFilter: (activityFilter) => setState((previous) => ({ ...previous, activityFilter })),
     }),
     [state]
   );

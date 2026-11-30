@@ -25,6 +25,22 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Long-lived vendor code in its own cacheable chunks, so app changes don't
+        // re-download it and no single chunk carries everything.
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/](recharts|d3-[^\\/]+|victory-vendor)[\\/]/.test(id)) return 'vendor-charts';
+          if (/[\\/]@tanstack[\\/](react-table|table-core|react-virtual|virtual-core)[\\/]/.test(id)) return 'vendor-table';
+          if (/[\\/]@cognite[\\/]sdk[\\/]/.test(id)) return 'vendor-cdf-sdk';
+          if (/[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+          return undefined;
+        },
+      },
+    },
+  },
   // Pre-bundling pdfjs-dist breaks its worker (used by react-pdf in src/components/preview/PdfDocument.tsx).
   optimizeDeps: {
     exclude: ['pdfjs-dist'],

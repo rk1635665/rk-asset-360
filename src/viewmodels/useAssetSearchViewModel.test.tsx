@@ -48,7 +48,9 @@ describe(useAssetSearchViewModel.name, () => {
     act(() => result.current.setQuery('pump'));
 
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(result.current.results).toEqual([{ ref: ref('p-1'), name: 'Pump 1', parent: ref('area'), parentName: 'Area 51' }]);
+    expect(result.current.results).toEqual([
+      { ref: ref('p-1'), name: 'Pump 1', parent: ref('area'), parentName: 'Area 51' },
+    ]);
   });
 
   it('still returns results when parent names fail to load', async () => {

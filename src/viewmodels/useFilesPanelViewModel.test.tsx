@@ -37,6 +37,42 @@ describe(useFilesPanelViewModel.name, () => {
     expect(result.current.status).toBe('ready');
   });
 
+  it('suggests documents that mention the asset when none are linked', async () => {
+    services.assets.retrieve.mockResolvedValue({ ref: ref('pump'), name: 'P-101', tags: [], aliases: [], path: [] });
+    services.files.searchByText.mockResolvedValue([MANUAL]);
+
+    const { result } = renderHook(() => useFilesPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+
+    await waitFor(() => expect(result.current.related.status).toBe('ready'));
+    expect(result.current.status).toBe('empty');
+    expect(result.current.related).toMatchObject({
+      searchText: 'P-101',
+      items: [expect.objectContaining({ name: 'Manual.pdf' })],
+    });
+    expect(services.files.searchByText).toHaveBeenCalledWith('P-101');
+  });
+
+  it('does not look for suggestions when files are linked', async () => {
+    services.assets.retrieve.mockResolvedValue({ ref: ref('pump'), name: 'P-101', tags: [], aliases: [], path: [] });
+    services.files.listForAsset.mockResolvedValue(listing([MANUAL]));
+
+    const { result } = renderHook(() => useFilesPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.related.status).toBe('idle');
+    expect(services.files.searchByText).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed suggestion search without failing the panel', async () => {
+    services.assets.retrieve.mockResolvedValue({ ref: ref('pump'), name: 'P-101', tags: [], aliases: [], path: [] });
+    services.files.searchByText.mockRejectedValue(new Error('Down'));
+
+    const { result } = renderHook(() => useFilesPanelViewModel(ref('pump')), { wrapper: createWrapper({ services }) });
+
+    await waitFor(() => expect(result.current.related.status).toBe('error'));
+    expect(result.current.status).toBe('empty');
+  });
+
   it('opens and closes an uploaded file', async () => {
     services.files.listForAsset.mockResolvedValue(listing([MANUAL]));
     const { result } = renderHook(() => useFilesPanelViewModel(ref('pump')), {

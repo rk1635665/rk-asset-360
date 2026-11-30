@@ -1,4 +1,4 @@
-import type { CogniteClient } from '@cognite/sdk';
+import type { AnyDatapointAggregates, CogniteClient, Datapoints, DatapointsMultiQuery } from '@cognite/sdk';
 
 import { cdmView, chunk, isInstanceRef, refKey } from '@/domain/instance';
 import type { InstanceRef } from '@/domain/instance';
@@ -11,12 +11,20 @@ import type { RequestScheduler } from '@/lib/requestScheduler';
 import { linkedToAssetFilter, SEARCH_LIMIT } from './relatedFilter';
 
 export type TimeSeriesInstancesClient = Pick<CogniteClient['instances'], 'search'>;
-export type DatapointsClient = Pick<CogniteClient['datapoints'], 'retrieve' | 'retrieveLatest'>;
-type TrendResponseItem = Awaited<ReturnType<DatapointsClient['retrieve']>>[number];
+/**
+ * The datapoints calls this service makes. `retrieve` is declared with the one
+ * signature we call (the SDK's own overloads all satisfy it), so a test fake
+ * only has to implement that signature.
+ */
+export type DatapointsClient = {
+  retrieve: (query: DatapointsMultiQuery) => Promise<(AnyDatapointAggregates | Datapoints)[]>;
+  retrieveLatest: CogniteClient['datapoints']['retrieveLatest'];
+};
+type TrendResponseItem = AnyDatapointAggregates | Datapoints;
 
 export interface TimeSeriesService {
   /** Time series whose `assets` list contains the asset, up to the search limit (FR-005). */
-  listForAsset(asset: InstanceRef): Promise<Listing<TimeSeriesInfo>>;
+  listForAsset(asset: InstanceRef, limit?: number): Promise<Listing<TimeSeriesInfo>>;
   /**
    * Average/min/max aggregates over the range, by instanceId (FR-006, FR-006a).
    * Pass already-fetched latest values to avoid a second datapoints/latest call.
@@ -81,7 +89,11 @@ function matchToRequest<Item extends { instanceId?: unknown }>(
   const sameLength = items.length === batch.length;
   const matched: { ref: InstanceRef; item: Item }[] = [];
   items.forEach((item, index) => {
-    const ref = isInstanceRef(item.instanceId) ? byKey.get(refKey(item.instanceId)) : sameLength ? batch[index] : undefined;
+    const ref = isInstanceRef(item.instanceId)
+      ? byKey.get(refKey(item.instanceId))
+      : sameLength
+        ? batch[index]
+        : undefined;
     if (ref) matched.push({ ref, item });
   });
   return matched;
@@ -105,21 +117,25 @@ export class CdfTimeSeriesService implements TimeSeriesService {
     this.now = now;
   }
 
-  async listForAsset(asset: InstanceRef): Promise<Listing<TimeSeriesInfo>> {
+  async listForAsset(asset: InstanceRef, limit: number = SEARCH_LIMIT): Promise<Listing<TimeSeriesInfo>> {
     const response = await this.scheduler.run(() =>
       this.instances.search({
         view: cdmView('CogniteTimeSeries'),
         instanceType: 'node',
         filter: linkedToAssetFilter('CogniteTimeSeries', asset),
-        limit: SEARCH_LIMIT,
+        limit,
       })
     );
     const items = response.items.map(parseTimeSeries);
     items.sort((a, b) => a.name.localeCompare(b.name));
-    return { items, isTruncated: response.items.length >= SEARCH_LIMIT };
+    return { items, isTruncated: response.items.length >= limit };
   }
 
-  async getTrends(series: InstanceRef[], range: TimeRange, knownLatest?: Map<string, LatestValue>): Promise<TrendSeries[]> {
+  async getTrends(
+    series: InstanceRef[],
+    range: TimeRange,
+    knownLatest?: Map<string, LatestValue>
+  ): Promise<TrendSeries[]> {
     if (series.length === 0) return [];
     const option = getTimeRangeOption(range);
     const now = this.now();
@@ -141,17 +157,17 @@ export class CdfTimeSeriesService implements TimeSeriesService {
       batches.map((batch) =>
         this.scheduler.run(() =>
           this.datapoints.retrieve({
-          items: batch.map((ref) => {
-            const window = windows.get(refKey(ref))!;
-            return {
-              instanceId: { space: ref.space, externalId: ref.externalId },
-              start: window.start,
-              end: window.end,
-            };
-          }),
-          aggregates: ['average', 'min', 'max'],
-          granularity: option.granularity,
-          limit: MAX_POINTS_PER_SERIES,
+            items: batch.map((ref) => {
+              const window = windows.get(refKey(ref))!;
+              return {
+                instanceId: { space: ref.space, externalId: ref.externalId },
+                start: window.start,
+                end: window.end,
+              };
+            }),
+            aggregates: ['average', 'min', 'max'],
+            granularity: option.granularity,
+            limit: MAX_POINTS_PER_SERIES,
             ignoreUnknownIds: true,
           })
         )

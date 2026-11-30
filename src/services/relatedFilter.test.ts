@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ref } from '@/__mocks__/instances';
 
-import { linkedToAssetFilter, relationEqualsFilter, SEARCH_LIMIT } from './relatedFilter';
+import { FIRST_PAGE_LIMIT, linkedToAssetFilter, relationEqualsFilter, SEARCH_LIMIT } from './relatedFilter';
 
 describe('linkedToAssetFilter', () => {
   it('matches nodes whose assets list contains the asset', () => {
@@ -23,5 +23,12 @@ describe('relationEqualsFilter', () => {
 describe('SEARCH_LIMIT', () => {
   it('is the DMS search maximum', () => {
     expect(SEARCH_LIMIT).toBe(1000);
+  });
+});
+
+describe('FIRST_PAGE_LIMIT', () => {
+  it('is a small first page well under the full read', () => {
+    expect(FIRST_PAGE_LIMIT).toBe(100);
+    expect(FIRST_PAGE_LIMIT).toBeLessThan(SEARCH_LIMIT);
   });
 });

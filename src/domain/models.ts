@@ -15,6 +15,11 @@ export type AssetDetails = AssetSummary & {
   assetType?: InstanceRef;
   /** Ancestors from the root, as stored in CogniteAsset.path. May include the asset itself last. */
   path: InstanceRef[];
+  root?: InstanceRef;
+  /** CogniteSourceSystem the asset came from. */
+  source?: InstanceRef;
+  /** When the asset last changed in its source system (ISO timestamp). */
+  sourceUpdatedTime?: string;
 };
 
 export type TimeSeriesType = 'numeric' | 'string' | 'state';

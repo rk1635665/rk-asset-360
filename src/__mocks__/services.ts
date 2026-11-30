@@ -31,13 +31,15 @@ export function makeFakeServices(): FakeServices {
       getLatest: vi.fn<Services['timeSeries']['getLatest']>(() => Promise.resolve(new Map())),
     },
     activities: {
-      listForAsset: vi.fn<Services['activities']['listForAsset']>(() => Promise.resolve({ items: [] })),
+      listForAsset: vi.fn<Services['activities']['listForAsset']>(() => Promise.resolve(listing([]))),
+      countForAsset: vi.fn<Services['activities']['countForAsset']>(() => Promise.resolve(0)),
     },
     equipment: {
       listForAsset: vi.fn<Services['equipment']['listForAsset']>(() => Promise.resolve(listing([]))),
     },
     files: {
       listForAsset: vi.fn<Services['files']['listForAsset']>(() => Promise.resolve(listing([]))),
+      searchByText: vi.fn<Services['files']['searchByText']>(() => Promise.resolve([])),
       getDownloadUrl: vi.fn<Services['files']['getDownloadUrl']>(() => Promise.resolve('https://files.cognite.test/doc')),
       getContent: vi.fn<Services['files']['getContent']>(() => Promise.resolve({ kind: 'unsupported' })),
     },

@@ -11,7 +11,9 @@ export function RowButton({ className, type = 'button', ...props }: ComponentPro
     <button
       type={type}
       className={cn(
-        'flex w-full min-w-0 items-center gap-3 rounded-md text-left outline-none focus-visible:shadow-focus-ring',
+        // Rows that navigate read as links: the title takes the link colour and an underline on hover.
+        'flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md text-left outline-none focus-visible:shadow-focus-ring',
+        '[&:hover_[data-slot=item-title]]:text-link-foreground [&:hover_[data-slot=item-title]]:underline [&:hover_[data-slot=item-title]]:underline-offset-4',
         className
       )}
       {...props}

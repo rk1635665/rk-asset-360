@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatTimeTick, formatTooltipLabel, formatValueTick, tooltipValueFormatter } from './chartFormat';
+import { formatTooltipLabel, formatValueTick, timeTickFormatter, tooltipValueFormatter } from './chartFormat';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('chart formatters', () => {
-  it('formats time ticks and rejects invalid times', () => {
-    expect(formatTimeTick(Date.UTC(2026, 10, 27, 12))).not.toBe('—');
-    expect(formatTimeTick(Number.NaN)).toBe('—');
+  it('shows the time of day for short windows and the date for longer ones', () => {
+    const time = Date.UTC(2026, 10, 27, 12);
+    expect(timeTickFormatter(DAY_MS)(time)).not.toMatch(/Nov/);
+    expect(timeTickFormatter(7 * DAY_MS)(time)).toMatch(/27/);
+    expect(timeTickFormatter(DAY_MS)(Number.NaN)).toBe('—');
   });
 
   it('formats value ticks to two decimals', () => {
@@ -18,9 +22,10 @@ describe('chart formatters', () => {
     expect(formatTooltipLabel([])).toBe('');
   });
 
-  it('formats tooltip values with the unit, accepting numeric strings', () => {
+  it('formats tooltip values with the unit, accepting numeric strings and min–max pairs', () => {
     const format = tooltipValueFormatter('bar');
     expect(format(2)).toBe('2 bar');
     expect(format('3')).toBe('3 bar');
+    expect(format([1, 4])).toBe('1 bar – 4 bar');
   });
 });

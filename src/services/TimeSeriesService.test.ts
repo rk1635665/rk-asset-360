@@ -42,9 +42,22 @@ describe(CdfTimeSeriesService.name, () => {
     });
 
     it('reports truncation when the search limit is reached', async () => {
-      instances.search.mockResolvedValue({ items: Array.from({ length: 1000 }, (_, index) => rawTimeSeries(`t${index}`)) });
+      instances.search.mockResolvedValue({
+        items: Array.from({ length: 1000 }, (_, index) => rawTimeSeries(`t${index}`)),
+      });
 
       expect((await service.listForAsset(ref('pump'))).isTruncated).toBe(true);
+    });
+
+    it('reads a smaller page when asked and reports truncation against it', async () => {
+      instances.search.mockResolvedValue({
+        items: Array.from({ length: 100 }, (_, index) => rawTimeSeries(`ts${index}`)),
+      });
+
+      const series = await service.listForAsset(ref('pump'), 100);
+
+      expect(instances.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
+      expect(series.isTruncated).toBe(true);
     });
 
     it('propagates request errors', async () => {
@@ -73,7 +86,12 @@ describe(CdfTimeSeriesService.name, () => {
 
     it('requests average/min/max aggregates by instanceId for the range ending now', async () => {
       datapoints.retrieveLatest.mockResolvedValue([
-        { id: 1, instanceId: ref('ts-1'), isString: false, datapoints: [{ timestamp: new Date(NOW - 1000), value: 5 }] },
+        {
+          id: 1,
+          instanceId: ref('ts-1'),
+          isString: false,
+          datapoints: [{ timestamp: new Date(NOW - 1000), value: 5 }],
+        },
       ]);
       datapoints.retrieve.mockResolvedValue([
         {

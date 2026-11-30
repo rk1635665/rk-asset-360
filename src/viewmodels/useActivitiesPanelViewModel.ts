@@ -1,80 +1,131 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-
+import {
+  activityDuration,
+  activityEnd,
+  activityStart,
+  activityStatus,
+  toReadableCase,
+  workOrderOf,
+} from '@/domain/activity';
+import type { ActivityStatus } from '@/domain/activity';
 import { refKey } from '@/domain/instance';
 import type { InstanceRef } from '@/domain/instance';
 import type { ActivityInfo } from '@/domain/models';
 import { errorMessage } from '@/lib/format';
-import { useServices } from '@/services/ServicesContext';
+import type { ActivityFilter } from '@/state/viewState';
+import { useAssetViewState } from '@/state/viewStateContext';
 
 import type { PanelStatus } from './panelStatus';
+import { toPanelStatus } from './panelStatus';
+import { useActivitiesQuery, useActivityCountQuery } from './queries';
+import type { ReadDepth } from './queries';
 import { useViewModelSettings } from './settings';
 
-/**
- * - completed: has an end time
- * - planned: no end time and its start is in the future
- * - no-end-date: no end time and it started in the past (or has no dates);
- *   CDF can't tell whether that work is still open, so the UI doesn't claim it is.
- */
-export type ActivityStatus = 'completed' | 'planned' | 'no-end-date';
+export type { ActivityStatus } from '@/domain/activity';
+export { activityStatus } from '@/domain/activity';
 
-export type ActivityRow = ActivityInfo & { status: ActivityStatus };
+export type ActivityRow = ActivityInfo & {
+  id: string;
+  status: ActivityStatus;
+  /** Name in readable case; the original stays in `name`. */
+  title: string;
+  workOrder?: string;
+  start?: number;
+  end?: number;
+  durationMs?: number;
+  /** Other activities on the same work order, shown nested under this one. */
+  related: ActivityRow[];
+};
 
 export type ActivitiesPanelViewModel = {
   status: PanelStatus;
-  items: ActivityRow[];
-  hasMore: boolean;
-  isLoadingMore: boolean;
-  loadMoreErrorMessage?: string;
+  /** Top-level rows after filtering; activities sharing a work order are nested in `related`. */
+  rows: ActivityRow[];
+  /** The newest few rows for the overview card, unfiltered. */
+  recent: ActivityRow[];
+  /** Activities per status, for the filter labels. */
+  statusCounts: Record<ActivityFilter, number>;
+  filter: ActivityFilter;
+  setFilter: (filter: ActivityFilter) => void;
+  /** Exact number linked in CDF, when the count has loaded. */
+  totalCount?: number;
+  loadedCount: number;
+  /** True when more activities exist than the one read returned. */
+  isTruncated: boolean;
   errorMessage?: string;
-  loadMore: () => void;
   retry: () => void;
 };
 
-function startOf(activity: ActivityInfo): number {
-  const value = activity.startTime ?? activity.scheduledStartTime;
-  const time = value ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+/** Rows shown on the overview card. */
+export const RECENT_ACTIVITY_COUNT = 5;
+
+function toRow(activity: ActivityInfo, now: number): ActivityRow {
+  return {
+    ...activity,
+    id: refKey(activity.ref),
+    status: activityStatus(activity, now),
+    title: toReadableCase(activity.name),
+    workOrder: workOrderOf(activity),
+    start: activityStart(activity),
+    end: activityEnd(activity),
+    durationMs: activityDuration(activity),
+    related: [],
+  };
 }
 
-export function activityStatus(activity: ActivityInfo, now: number): ActivityStatus {
-  if (activity.endTime) return 'completed';
-  return startOf(activity) > now ? 'planned' : 'no-end-date';
+/**
+ * Source systems often store an order and its operations as separate
+ * activities with the same dates. Keep the first of each work order as the
+ * row and nest the rest under it, so the table isn't full of near-duplicates.
+ */
+export function groupByWorkOrder(rows: ActivityRow[]): ActivityRow[] {
+  const groups = new Map<string, ActivityRow>();
+  const result: ActivityRow[] = [];
+  for (const row of rows) {
+    const key = row.workOrder;
+    const lead = key ? groups.get(key) : undefined;
+    if (lead) {
+      lead.related.push(row);
+      continue;
+    }
+    const copy = { ...row, related: [] };
+    if (key) groups.set(key, copy);
+    result.push(copy);
+  }
+  return result;
 }
 
-/** Maintenance history panel (FR-009 to FR-011): pages of 25, newest first. */
-export function useActivitiesPanelViewModel(asset: InstanceRef): ActivitiesPanelViewModel {
-  const { activities } = useServices();
+/** Maintenance history (FR-009 to FR-011a, FR-020): every loaded activity, newest first. */
+export function useActivitiesPanelViewModel(
+  asset: InstanceRef,
+  depth: ReadDepth = 'overview'
+): ActivitiesPanelViewModel {
   const { now } = useViewModelSettings();
+  const { state, setActivityFilter } = useAssetViewState();
 
-  const query = useInfiniteQuery({
-    queryKey: ['activities', refKey(asset)],
-    // '' means "first page"; the API takes no cursor for it.
-    initialPageParam: '',
-    queryFn: ({ pageParam }) => activities.listForAsset(asset, { cursor: pageParam || undefined }),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-  });
+  const query = useActivitiesQuery(asset, depth);
+  const count = useActivityCountQuery(asset);
 
   const currentTime = now();
-  const items = (query.data?.pages ?? [])
-    .flatMap((page) => page.items)
-    .map((activity) => ({ ...activity, status: activityStatus(activity, currentTime) }))
-    .sort((a, b) => startOf(b) - startOf(a));
+  const all = (query.data?.items ?? [])
+    .map((activity) => toRow(activity, currentTime))
+    .sort((a, b) => (b.start ?? Number.NEGATIVE_INFINITY) - (a.start ?? Number.NEGATIVE_INFINITY));
 
-  // A failed "load more" keeps the loaded pages visible; only a failed first page is a panel error.
-  const firstPageFailed = query.isError && !query.data;
-  let status: PanelStatus = 'ready';
-  if (firstPageFailed) status = 'error';
-  else if (query.isPending) status = 'loading';
-  else if (items.length === 0) status = 'empty';
+  const statusCounts: Record<ActivityFilter, number> = { all: all.length, completed: 0, planned: 0, 'no-end-date': 0 };
+  for (const row of all) statusCounts[row.status] += 1;
+
+  const filtered = state.activityFilter === 'all' ? all : all.filter((row) => row.status === state.activityFilter);
 
   return {
-    status,
-    items,
-    hasMore: query.hasNextPage,
-    isLoadingMore: query.isFetchingNextPage,
-    loadMoreErrorMessage: query.isFetchNextPageError ? errorMessage(query.error) : undefined,
-    errorMessage: firstPageFailed ? errorMessage(query.error) : undefined,
-    loadMore: () => void query.fetchNextPage(),
+    status: toPanelStatus([query], all.length === 0),
+    rows: groupByWorkOrder(filtered),
+    recent: groupByWorkOrder(all).slice(0, RECENT_ACTIVITY_COUNT),
+    statusCounts,
+    filter: state.activityFilter,
+    setFilter: setActivityFilter,
+    totalCount: count.data,
+    loadedCount: all.length,
+    isTruncated: query.data?.isTruncated ?? false,
+    errorMessage: query.isError ? errorMessage(query.error) : undefined,
     retry: () => void query.refetch(),
   };
 }

@@ -1,13 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-
 import { refKey, uniqueRefs } from '@/domain/instance';
 import type { InstanceRef } from '@/domain/instance';
 import type { EquipmentInfo } from '@/domain/models';
 import { errorMessage } from '@/lib/format';
-import { useServices } from '@/services/ServicesContext';
 
 import { toPanelStatus } from './panelStatus';
 import type { PanelStatus } from './panelStatus';
+import { useEquipmentQuery, useLabelNamesQuery } from './queries';
+import type { ReadDepth } from './queries';
 
 export type EquipmentRow = EquipmentInfo & { equipmentTypeName?: string };
 
@@ -21,18 +20,12 @@ export type EquipmentPanelViewModel = {
 };
 
 /** Equipment panel (FR-012). */
-export function useEquipmentPanelViewModel(asset: InstanceRef): EquipmentPanelViewModel {
-  const { equipment, labels } = useServices();
-
-  const list = useQuery({ queryKey: ['equipment', refKey(asset)], queryFn: () => equipment.listForAsset(asset) });
+export function useEquipmentPanelViewModel(asset: InstanceRef, depth: ReadDepth = 'overview'): EquipmentPanelViewModel {
+  const list = useEquipmentQuery(asset, depth);
   const items = list.data?.items ?? [];
 
   const typeRefs = uniqueRefs(items.flatMap((item) => (item.equipmentType ? [item.equipmentType] : [])));
-  const typeNames = useQuery({
-    queryKey: ['labels', ...typeRefs.map(refKey)],
-    enabled: typeRefs.length > 0,
-    queryFn: () => labels.getNames(typeRefs),
-  });
+  const typeNames = useLabelNamesQuery(typeRefs);
 
   return {
     status: toPanelStatus([list], items.length === 0),

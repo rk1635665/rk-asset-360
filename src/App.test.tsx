@@ -4,9 +4,10 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ref } from '@/__mocks__/instances';
+import { stubElementSizeForVirtualLists } from '@/__mocks__/layout';
 import { createTestQueryClient, makeHostApi, renderTestPdf } from '@/__mocks__/providers';
 import { listing, makeFakeServices } from '@/__mocks__/services';
 import type { FakeServices } from '@/__mocks__/services';
@@ -17,7 +18,13 @@ import type { AppHostApi } from './App';
 type AppDeps = NonNullable<ComponentProps<typeof App>['deps']>;
 
 describe('App', () => {
+  stubElementSizeForVirtualLists();
   let services: FakeServices;
+
+  beforeAll(async () => {
+    // The asset view is code-split; load it once up front so the first test isn't timed on the transform.
+    await import('./components/AssetView');
+  }, 60_000);
 
   beforeEach(() => {
     services = makeFakeServices();
@@ -53,13 +60,15 @@ describe('App', () => {
 
     // Assert
     expect(await screen.findByText('Centrifugal feed pump')).toBeInTheDocument();
-    expect(await within(await screen.findByRole('list', { name: 'Time series' })).findByText('Discharge pressure')).toBeInTheDocument();
+    expect(await screen.findByText('Discharge pressure')).toBeInTheDocument();
     expect(await screen.findByText('Replace seal')).toBeInTheDocument();
     expect(await screen.findByText('Motor')).toBeInTheDocument();
     expect(await screen.findByText('Datasheet.pdf')).toBeInTheDocument();
     expect(services.assets.search).toHaveBeenCalledWith('pump');
     await waitFor(() =>
-      expect(vi.mocked(api.syncInternalState)).toHaveBeenLastCalledWith(expect.stringContaining('"externalId":"pump-101"'))
+      expect(vi.mocked(api.syncInternalState)).toHaveBeenLastCalledWith(
+        expect.stringContaining('"externalId":"pump-101"')
+      )
     );
   });
 
@@ -73,20 +82,38 @@ describe('App', () => {
     expect(await within(panelOf(documents)).findByText(/Couldn't load documents/)).toBeInTheDocument();
     expect(await screen.findByText('Replace seal')).toBeInTheDocument();
     expect(await screen.findByText('Motor')).toBeInTheDocument();
-    expect(await within(await screen.findByRole('list', { name: 'Time series' })).findByText('Discharge pressure')).toBeInTheDocument();
+    expect(await screen.findByText('Discharge pressure')).toBeInTheDocument();
   });
 
-  it('restores the asset, time range and focused panel from the shared link', async () => {
+  it('restores the asset, time range and open dialog from the shared link', async () => {
     seedPump(services);
 
     renderApp({
       services,
-      initialState: JSON.stringify({ asset: ref('pump-101'), range: '90d', panel: 'activities' }),
+      initialState: JSON.stringify({ asset: ref('pump-101'), range: '90d', dialog: 'activities' }),
     });
 
-    expect(await screen.findByText('Replace seal')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Equipment' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Activities' })).toHaveAttribute('aria-selected', 'true');
+    const dialog = await screen.findByRole('dialog', { name: 'Maintenance activities' });
+    expect(await within(dialog).findByText('Replace seal')).toBeInTheDocument();
+    // The page behind the dialog is hidden from assistive technology while it is open.
+    expect(screen.getByRole('tab', { name: '90 d', hidden: true })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the page shortcuts off while a dialog is open', async () => {
+    seedPump(services);
+    const api = makeHostApi();
+    renderApp({
+      services,
+      api,
+      initialState: JSON.stringify({ asset: ref('pump-101'), dialog: 'activities', back: [ref('plant')] }),
+    });
+    await screen.findByRole('dialog', { name: 'Maintenance activities' });
+    vi.mocked(api.syncInternalState).mockClear();
+
+    await userEvent.keyboard('[['); // "[[" types a literal "[" in user-event
+
+    expect(screen.getByRole('dialog', { name: 'Maintenance activities' })).toBeInTheDocument();
+    expect(vi.mocked(api.syncInternalState)).not.toHaveBeenCalled();
   });
 
   it('previews a PDF document with the injected renderer', async () => {
@@ -108,7 +135,10 @@ describe('App', () => {
     await userEvent.click((await screen.findAllByRole('button', { name: 'Open in new tab' }))[0]);
 
     await waitFor(() =>
-      expect(vi.mocked(api.navigateExternal)).toHaveBeenCalledWith({ url: 'https://files.cognite.test/doc', openInNewTab: true })
+      expect(vi.mocked(api.navigateExternal)).toHaveBeenCalledWith({
+        url: 'https://files.cognite.test/doc',
+        openInNewTab: true,
+      })
     );
   });
 });
@@ -124,13 +154,20 @@ function seedPump(services: FakeServices) {
     path: [ref('plant'), ref('pump-101')],
   });
   services.timeSeries.listForAsset.mockResolvedValue(
-    listing([{ ref: ref('ts-pressure'), name: 'Discharge pressure', type: 'numeric', isStep: false, sourceUnit: 'bar' }])
+    listing([
+      { ref: ref('ts-pressure'), name: 'Discharge pressure', type: 'numeric', isStep: false, sourceUnit: 'bar' },
+    ])
   );
   services.activities.listForAsset.mockResolvedValue({
+    isTruncated: false,
     items: [{ ref: ref('wo-1'), name: 'Replace seal', startTime: '2026-11-01T08:00:00Z' }],
   });
-  services.equipment.listForAsset.mockResolvedValue(listing([{ ref: ref('motor'), name: 'Motor', manufacturer: 'Acme' }]));
-  services.files.listForAsset.mockResolvedValue(listing([{ ref: ref('datasheet'), name: 'Datasheet.pdf', isUploaded: true }]));
+  services.equipment.listForAsset.mockResolvedValue(
+    listing([{ ref: ref('motor'), name: 'Motor', manufacturer: 'Acme' }])
+  );
+  services.files.listForAsset.mockResolvedValue(
+    listing([{ ref: ref('datasheet'), name: 'Datasheet.pdf', isUploaded: true }])
+  );
 }
 
 function panelOf(heading: HTMLElement): HTMLElement {

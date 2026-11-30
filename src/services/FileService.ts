@@ -14,12 +14,20 @@ export type FileInstancesClient = Pick<CogniteClient['instances'], 'search'>;
 export type FilesClient = Pick<CogniteClient['files'], 'getDownloadUrls'>;
 export type FetchFn = (url: string) => Promise<Pick<Response, 'ok' | 'status' | 'arrayBuffer' | 'text'>>;
 
+/** "Possibly related" suggestions shown when no file is linked directly. */
+export const RELATED_FILES_LIMIT = 10;
+
 /** Text previews stop here so a large log can't freeze the page. */
 export const MAX_TEXT_PREVIEW_CHARS = 200_000;
 
 export interface FileService {
   /** Files whose `assets` list contains the asset, up to the search limit (FR-013). */
-  listForAsset(asset: InstanceRef): Promise<Listing<FileItem>>;
+  listForAsset(asset: InstanceRef, limit?: number): Promise<Listing<FileItem>>;
+  /**
+   * Files whose name or description mentions `text` (typically the asset tag),
+   * for "possibly related" suggestions when nothing is linked directly (FR-023).
+   */
+  searchByText(text: string, limit?: number): Promise<FileItem[]>;
   /** A short-lived download URL for the file, resolved by instanceId. */
   getDownloadUrl(file: InstanceRef): Promise<string>;
   /** File bytes in the form the preview needs; unsupported types aren't downloaded (FR-014). */
@@ -39,18 +47,31 @@ export class DmsFileService implements FileService {
     this.scheduler = scheduler;
   }
 
-  async listForAsset(asset: InstanceRef): Promise<Listing<FileItem>> {
+  async listForAsset(asset: InstanceRef, limit: number = SEARCH_LIMIT): Promise<Listing<FileItem>> {
     const response = await this.scheduler.run(() =>
       this.instances.search({
         view: cdmView('CogniteFile'),
         instanceType: 'node',
         filter: linkedToAssetFilter('CogniteFile', asset),
-        limit: SEARCH_LIMIT,
+        limit,
       })
     );
     const items = response.items.map(parseFile);
     items.sort((a, b) => a.name.localeCompare(b.name));
-    return { items, isTruncated: response.items.length >= SEARCH_LIMIT };
+    return { items, isTruncated: response.items.length >= limit };
+  }
+
+  async searchByText(text: string, limit: number = RELATED_FILES_LIMIT): Promise<FileItem[]> {
+    const response = await this.scheduler.run(() =>
+      this.instances.search({
+        view: cdmView('CogniteFile'),
+        instanceType: 'node',
+        query: text,
+        properties: ['name', 'description'],
+        limit,
+      })
+    );
+    return response.items.map(parseFile);
   }
 
   async getDownloadUrl(file: InstanceRef): Promise<string> {

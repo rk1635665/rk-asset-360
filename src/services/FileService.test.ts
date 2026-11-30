@@ -24,7 +24,9 @@ describe(DmsFileService.name, () => {
 
   describe('listForAsset', () => {
     it('searches files with containsAny on assets and sorts by name', async () => {
-      instances.search.mockResolvedValue({ items: [rawFile('b', { name: 'Zeta.pdf' }), rawFile('a', { name: 'Alpha.pdf' })] });
+      instances.search.mockResolvedValue({
+        items: [rawFile('b', { name: 'Zeta.pdf' }), rawFile('a', { name: 'Alpha.pdf' })],
+      });
 
       const result = await service.listForAsset(ref('pump'));
 
@@ -49,10 +51,42 @@ describe(DmsFileService.name, () => {
       expect((await service.listForAsset(ref('pump'))).isTruncated).toBe(true);
     });
 
+    it('reads a smaller page when asked and reports truncation against it', async () => {
+      instances.search.mockResolvedValue({ items: Array.from({ length: 100 }, (_, index) => rawFile(`f${index}`)) });
+
+      const files = await service.listForAsset(ref('pump'), 100);
+
+      expect(instances.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
+      expect(files.isTruncated).toBe(true);
+    });
+
     it('propagates request errors', async () => {
       instances.search.mockRejectedValue(httpError(500));
 
       await expect(service.listForAsset(ref('pump'))).rejects.toThrow('Request failed');
+    });
+  });
+
+  describe('searchByText', () => {
+    it('searches file names and descriptions for the text', async () => {
+      instances.search.mockResolvedValue({ items: [rawFile('pid', { name: 'P&ID 23-TT-92532.pdf' })] });
+
+      const result = await service.searchByText('23-TT-92532');
+
+      expect(instances.search).toHaveBeenCalledWith({
+        view: { type: 'view', space: 'cdf_cdm', externalId: 'CogniteFile', version: 'v1' },
+        instanceType: 'node',
+        query: '23-TT-92532',
+        properties: ['name', 'description'],
+        limit: 10,
+      });
+      expect(result.map((item) => item.name)).toEqual(['P&ID 23-TT-92532.pdf']);
+    });
+
+    it('propagates request errors', async () => {
+      instances.search.mockRejectedValue(httpError(500));
+
+      await expect(service.searchByText('tag')).rejects.toThrow('Request failed');
     });
   });
 

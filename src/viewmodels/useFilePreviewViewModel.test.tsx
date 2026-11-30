@@ -37,7 +37,9 @@ describe(useFilePreviewViewModel.name, () => {
   });
 
   it('reports a download error and retries', async () => {
-    services.files.getContent.mockRejectedValueOnce(new Error('HTTP 403')).mockResolvedValueOnce({ kind: 'unsupported' });
+    services.files.getContent
+      .mockRejectedValueOnce(new Error('HTTP 403'))
+      .mockResolvedValueOnce({ kind: 'unsupported' });
 
     const { result } = renderHook(() => useFilePreviewViewModel(MANUAL), { wrapper: createWrapper({ services }) });
 
@@ -52,7 +54,9 @@ describe(useFilePreviewViewModel.name, () => {
   it('opens the file in a new tab through the host', async () => {
     const hostActions = makeHostActions();
 
-    const { result } = renderHook(() => useFilePreviewViewModel(MANUAL), { wrapper: createWrapper({ services, hostActions }) });
+    const { result } = renderHook(() => useFilePreviewViewModel(MANUAL), {
+      wrapper: createWrapper({ services, hostActions }),
+    });
     act(() => result.current.openInNewTab());
 
     await waitFor(() => expect(hostActions.openExternal).toHaveBeenCalledWith('https://files.cognite.test/doc'));

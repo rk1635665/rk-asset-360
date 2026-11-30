@@ -6,7 +6,15 @@ const done = { isPending: false, isError: false };
 
 describe('toPanelStatus', () => {
   it('prefers error over loading', () => {
-    expect(toPanelStatus([{ isPending: true, isError: false }, { isPending: false, isError: true }], false)).toBe('error');
+    expect(
+      toPanelStatus(
+        [
+          { isPending: true, isError: false },
+          { isPending: false, isError: true },
+        ],
+        false
+      )
+    ).toBe('error');
   });
 
   it('is loading while any query is pending', () => {

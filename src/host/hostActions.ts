@@ -5,14 +5,25 @@ import { createContext, useContext } from 'react';
 export type HostActions = {
   /** Opens an https URL in a new tab through the host (never via window.location). */
   openExternal: (url: string) => Promise<void>;
+  /** Opens the Fusion Atlas (EOS) sidebar. */
+  openAtlas: () => Promise<void>;
+  /** Opens the Atlas sidebar and starts a new conversation with `message`. */
+  askAtlas: (message: string) => Promise<void>;
 };
 
-export type NavigateExternalApi = Pick<HostAppAPI, 'navigateExternal'>;
+export type HostActionsApi = Pick<HostAppAPI, 'navigateExternal' | 'sendAgentLayoutMode' | 'sendAgentMessage'>;
 
-export function createHostActions(api: NavigateExternalApi): HostActions {
+export function createHostActions(api: HostActionsApi): HostActions {
   return {
     openExternal: async (url) => {
       await api.navigateExternal({ url, openInNewTab: true });
+    },
+    openAtlas: async () => {
+      await api.sendAgentLayoutMode({ mode: 'sidebar' });
+    },
+    askAtlas: async (message) => {
+      await api.sendAgentLayoutMode({ mode: 'sidebar' });
+      await api.sendAgentMessage({ message, newSession: true });
     },
   };
 }

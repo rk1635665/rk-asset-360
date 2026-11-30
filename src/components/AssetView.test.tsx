@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ref } from '@/__mocks__/instances';
-import { createWrapper, makeHostApi } from '@/__mocks__/providers';
-import { makeFakeServices } from '@/__mocks__/services';
+import { stubElementSizeForVirtualLists } from '@/__mocks__/layout';
+import { createWrapper, makeHostApi, stateWithAsset } from '@/__mocks__/providers';
+import { listing, makeFakeServices } from '@/__mocks__/services';
 import type { FakeServices } from '@/__mocks__/services';
 
 import { AssetView } from './AssetView';
@@ -12,34 +13,49 @@ import { AssetView } from './AssetView';
 const PUMP = ref('pump');
 
 describe(AssetView.name, () => {
+  stubElementSizeForVirtualLists();
   let services: FakeServices;
 
   beforeEach(() => {
     services = makeFakeServices();
+    services.assets.retrieve.mockResolvedValue({ ref: PUMP, name: 'Pump 101', tags: [], aliases: [], path: [] });
   });
 
-  it('shows every panel by default', async () => {
+  it('shows the asset heading, the key figures and every overview card on one page', async () => {
     render(<AssetView asset={PUMP} />, { wrapper: createWrapper({ services }) });
 
-    for (const title of ['Overview', 'Hierarchy', 'Sensor trends', 'Maintenance activities', 'Equipment', 'Documents']) {
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pump 101' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Key figures' })).toBeInTheDocument();
+    const titles = ['Sensor trends', 'Recent maintenance', 'Maintenance timeline', 'Hierarchy', 'Documents', 'Equipment'];
+    for (const title of titles) {
       expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('focuses one detail panel and syncs the choice to the host', async () => {
+  it('opens a detail dialog from a block title, syncs it to the host and closes it', async () => {
+    services.equipment.listForAsset.mockResolvedValue(listing([{ ref: ref('motor'), name: 'Motor' }]));
     const api = makeHostApi();
-    render(<AssetView asset={PUMP} />, { wrapper: createWrapper({ services, api }) });
+    render(<AssetView asset={PUMP} />, { wrapper: createWrapper({ services, api, initialState: stateWithAsset('pump') }) });
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Equipment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Equipment' }));
 
-    expect(await screen.findByRole('heading', { name: 'Equipment' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Documents' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
-    expect(vi.mocked(api.syncInternalState)).toHaveBeenLastCalledWith(expect.stringContaining('"panel":"equipment"'));
+    const dialog = await screen.findByRole('dialog', { name: 'Equipment' });
+    expect(await within(dialog).findByText('Motor')).toBeInTheDocument();
+    expect(vi.mocked(api.syncInternalState)).toHaveBeenLastCalledWith(expect.stringContaining('"dialog":"equipment"'));
 
-    await userEvent.click(screen.getByRole('tab', { name: 'All' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close equipment' }));
 
-    expect(await screen.findByRole('heading', { name: 'Documents' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(vi.mocked(api.syncInternalState)).toHaveBeenLastCalledWith(expect.stringContaining('"dialog":null'));
+  });
+
+  it('restores an open dialog from the shared link', async () => {
+    render(<AssetView asset={PUMP} />, {
+      wrapper: createWrapper({ services, initialState: stateWithAsset('pump', { dialog: 'activities' }) }),
+    });
+
+    expect(await screen.findByRole('dialog', { name: 'Maintenance activities' })).toBeInTheDocument();
   });
 
   it('contains a crashing panel and keeps the others', async () => {
@@ -52,5 +68,13 @@ describe(AssetView.name, () => {
     expect(await screen.findByText('Documents stopped working')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Equipment' })).toBeInTheDocument();
     consoleError.mockRestore();
+  });
+
+  it('restores the hierarchy dialog from the shared link', async () => {
+    render(<AssetView asset={PUMP} />, {
+      wrapper: createWrapper({ services, initialState: stateWithAsset('pump', { dialog: 'hierarchy' }) }),
+    });
+
+    expect(await screen.findByRole('dialog', { name: 'Hierarchy' })).toBeInTheDocument();
   });
 });
