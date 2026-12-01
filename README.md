@@ -19,6 +19,51 @@ npm run build        # tsc + vite build
 
 Local HTTPS needs `mkcert`; see [Trust the local HTTPS certificate](https://docs.cognite.com/cdf/flows/guides/local-https).
 
+## Deploy and certify
+
+Commands from the Cognite Flows Builder Certification course. Run them from the repo root.
+
+### One-time setup per machine
+
+```bash
+npx @cognite/cli@latest keys generate     # creates your signing key (kid, email, expiry); the private key never leaves your machine
+```
+
+The CLI prints a pre-filled Zendesk request that registers your public key. Open it in a browser. Never commit or share the private key.
+
+### Checks before you ship
+
+```bash
+npm update @cognite/aura                  # keep Aura components current
+npm run lint && npm test && npm run build
+```
+
+Then run the review skills in Claude Code, in this order: `/flows-code-review`, `/flows-design-review`. Commit the reports in `reviews/`.
+
+### Deploy a draft, sign, publish, verify
+
+Four commands, in this order, every time.
+
+```bash
+npx @cognite/cli@latest apps deploy --interactive   # builds, uploads as a mutable DRAFT, saves the bundle to .cognite-bundles/
+npx @cognite/cli@latest apps sign                   # signs the exact bundle bytes, writes .dev.sig
+npx @cognite/cli@latest apps publish .              # DRAFT -> PUBLISHED (immutable)
+npx @cognite/cli@latest apps status .               # confirms the signature is VALID
+```
+
+If you rebuild, repeat `apps deploy`, `apps sign` and `apps publish` in that order: the signature is bound to the exact bundle bytes. `npm run deploy` does the same for CI and runs `tsc && vite build`, not the tests.
+
+### Submit for certification
+
+Needed for production projects.
+
+```bash
+npx @cognite/cli@latest apps build        # writes .cognite-bundles/<externalId>-<version>.zip
+npx @cognite/cli@latest apps submit       # zips the committed repo into dist/submit/ and prints the Zendesk link
+```
+
+`apps submit` packages `git archive HEAD`, so commit everything first. Attach the files in `dist/submit/` (source archive, bundle, screen recording) to the Zendesk ticket. When the certifier returns the `.cert.sig` file, save it in `.cognite-bundles/` and run `apps deploy --skip-build -d <project>` then `apps publish -d <project>`. Use `apps activate` to make a published version the live build on the Custom apps page.
+
 ## Code layout
 
 | Folder | Holds |
